@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle, ArrowLeft, CalendarDays, Check, CheckCircle2, CloudUpload, FileImage,
-  History, LayoutDashboard, LogOut, Plus, RefreshCw, Save, ShieldCheck, Upload,
+  History, LayoutDashboard, LogOut, Plus, RefreshCw, Save, ShieldCheck, Upload, Download,
   X, Zap
 } from 'lucide-react';
 import { api, type EntryUpdate, type ProgramDetail, type ProgramSummary, type ScheduleEntry } from './api';
@@ -46,6 +46,7 @@ function App() {
   const [programDetail, setProgramDetail] = useState<ProgramDetail | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [detailActionBusy, setDetailActionBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, EntryUpdate>>({});
   const [sourceImages, setSourceImages] = useState<Record<string, string>>({});
   const [programDateDraft, setProgramDateDraft] = useState('');
@@ -262,6 +263,27 @@ function App() {
     }
   }
 
+  async function downloadProgramPdf() {
+    if (!programDetail || programDetail.status !== 'VALIDATED') return;
+    setPdfBusy(true);
+    setError('');
+    try {
+      const blob = await api.programPdf(programDetail.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `socadel-programme-${programDetail.programDate.slice(0, 10)}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Le téléchargement du PDF a échoué.');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   async function validateProgram() {
     if (!selectedProgramId) return;
     setDetailActionBusy(true);
@@ -391,6 +413,7 @@ function App() {
                       })}
                     </div>
                   )}
+                  {programDetail.status === 'VALIDATED' && <div className="final-validation"><div><strong>Programme validé</strong><span>Le document PDF regroupe les horaires par région.</span></div><button className="primary-button" onClick={() => void downloadProgramPdf()} disabled={pdfBusy}><Download size={17} /> {pdfBusy ? 'Préparation…' : 'Télécharger le PDF'}</button></div>}
                   {programDetail.status === 'REVIEW_REQUIRED' && <div className="final-validation"><div><strong>Validation finale</strong><span>{pendingCount === 0 ? 'Toutes les lignes sont contrôlées.' : `${pendingCount} ligne(s) restent à contrôler ou à corriger.`}</span></div><button className="primary-button" onClick={() => void validateProgram()} disabled={!canValidate || detailActionBusy}><CheckCircle2 size={17} /> Valider le programme</button></div>}
                 </>
               )}
