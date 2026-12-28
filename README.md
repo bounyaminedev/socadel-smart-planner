@@ -9,7 +9,8 @@ PWA mobile-first pour importer les communiqués officiels de rationnement élect
 - Import de plusieurs images JPEG, PNG et WebP vers un stockage privé.
 - Conservation des métadonnées et de l'empreinte SHA-256 des images.
 - API de préparation, correction et validation des programmes avec traçabilité.
-- Adaptateur d'extraction Gemini et orchestration serveur préparés ; le déclenchement de l'extraction depuis l'interface reste à intégrer.
+- Extraction OCR Gemini déclenchée par l’opérateur après import, avec création des lignes candidates en statut `PENDING`.
+- Écran de contrôle des images sources, correction des horaires/localisations et validation ligne par ligne.
 
 Aucune donnée de démonstration n'est affichée comme donnée réelle. Un lot d'images importé n'est pas présenté comme un programme tant que l'extraction n'a pas créé celui-ci.
 
@@ -41,6 +42,8 @@ Dans `server/.env`, définir au minimum :
 - `REVIEW_LOGIN_PASSWORD` (12 caractères minimum)
 - `REVIEW_SESSION_SECRET` (générer avec `openssl rand -hex 32`)
 - `CORS_ORIGINS=http://localhost:5173`
+- `GEMINI_API_KEY` : clé API Google AI Studio (obligatoire pour lancer l’OCR).
+- `GEMINI_MODEL=gemini-2.5-flash` (valeur par défaut).
 
 Démarrer l'API :
 
@@ -94,8 +97,7 @@ npm run build
 
 ## Limites actuelles
 
-- Le déclenchement de l'OCR Gemini n'est pas encore relié au parcours d'import.
-- L'écran détaillé de revue ligne par ligne est la prochaine brique frontend.
+- La génération et le téléchargement du PDF final restent à réaliser.
 - La génération et le téléchargement du PDF final restent à réaliser.
 - Avant une mise en production : migrations Prisma versionnées, limitation de débit partagée, stockage objet privé, sauvegardes, supervision et déploiement HTTPS.
 
