@@ -165,6 +165,57 @@ export function createApp() {
     } catch (error) { next(error); }
   });
 
+  app.delete('/api/v1/programs/:programId', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.programId);
+      if (!id.success) {
+        res.status(400).json({ error: 'Identifiant de programme invalide.', code: 'INVALID_ID' });
+        return;
+      }
+
+      const result = await prisma.$transaction(async (tx) => {
+        const program = await tx.scheduleProgram.findUnique({
+          where: { id: id.data },
+          select: {
+            id: true,
+            batchId: true,
+            batch: { select: { status: true, sources: { select: { storageKey: true } } } }
+          }
+        });
+        if (!program) return { kind: 'missing' as const };
+        if (program.batch.status === 'EXTRACTING') return { kind: 'extracting' as const };
+
+        // Entries are cascade-deleted with the program; source metadata with its batch.
+        await tx.scheduleProgram.delete({ where: { id: program.id } });
+        await tx.uploadBatch.delete({ where: { id: program.batchId } });
+        return { kind: 'deleted' as const, storageKeys: program.batch.sources.map((source) => source.storageKey) };
+      });
+
+      if (result.kind === 'missing') {
+        res.status(404).json({ error: 'Programme introuvable.', code: 'PROGRAM_NOT_FOUND' });
+        return;
+      }
+      if (result.kind === 'extracting') {
+        res.status(409).json({ error: 'Impossible de supprimer un programme pendant son analyse.', code: 'PROGRAM_EXTRACTING' });
+        return;
+      }
+
+      // Database deletion is authoritative. Remove the now-unreferenced private files afterwards.
+      const cleanup = await Promise.allSettled(
+        result.storageKeys.map((storageKey) => unlink(path.resolve(uploadDirectory, storageKey)))
+      );
+      const filesPendingCleanup = cleanup.filter((item) => item.status === 'rejected').length;
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        deleted: true,
+        filesPendingCleanup,
+        message: filesPendingCleanup
+          ? 'Programme supprimé. Certains fichiers sources nécessitent un nettoyage serveur.'
+          : 'Programme, lignes et images sources supprimés.'
+      });
+    } catch (error) { next(error); }
+  });
+
   app.get('/api/v1/programs/:programId/pdf', operatorAuth, async (req, res, next) => {
     try {
       const id = uuidParam.safeParse(req.params.programId);
