@@ -11,6 +11,7 @@ PWA mobile-first pour importer les communiqués officiels de rationnement élect
 - API de préparation, correction et validation des programmes avec traçabilité.
 - Extraction OCR Gemini déclenchée par l’opérateur après import, avec création des lignes candidates en statut `PENDING`.
 - Écran de contrôle des images sources, correction des horaires/localisations et validation ligne par ligne.
+- Génération et téléchargement d’un PDF A4 regroupé par région, réservé aux programmes validés.
 
 Aucune donnée de démonstration n'est affichée comme donnée réelle. Un lot d'images importé n'est pas présenté comme un programme tant que l'extraction n'a pas créé celui-ci.
 
@@ -97,8 +98,7 @@ npm run build
 
 ## Limites actuelles
 
-- La génération et le téléchargement du PDF final restent à réaliser.
-- La génération et le téléchargement du PDF final restent à réaliser.
+- L’export PDF est disponible pour les programmes validés ; les filtres avancés et l’export multi-programmes restent à réaliser.
 - Avant une mise en production : migrations Prisma versionnées, limitation de débit partagée, stockage objet privé, sauvegardes, supervision et déploiement HTTPS.
 
 ## Sécurité
