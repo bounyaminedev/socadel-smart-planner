@@ -129,3 +129,11 @@ button{font:inherit}
  .final-validation{align-items:stretch;flex-direction:column}.final-validation .primary-button{width:100%;justify-content:center}
  .program-open{display:none}
 }
+
+
+.extract-panel{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:14px;padding:16px;background:#fff;border:1px solid #dce7ef;border-radius:10px}
+.extract-panel strong,.extract-panel span{display:block}
+.extract-panel strong{font:700 13px Manrope,sans-serif;color:#293e53}
+.extract-panel span{max-width:520px;margin-top:5px;font-size:10px;line-height:1.6;color:#8190a1}
+.extract-panel .primary-button{white-space:nowrap}
+@media(max-width:620px){.extract-panel{align-items:stretch;flex-direction:column}.extract-panel .primary-button{width:100%;justify-content:center}}
