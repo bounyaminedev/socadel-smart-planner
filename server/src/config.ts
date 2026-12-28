@@ -11,6 +11,7 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+  REVIEW_API_TOKEN: z.string().min(32).optional(),
   DATABASE_URL: z.string().url()
 });
 
