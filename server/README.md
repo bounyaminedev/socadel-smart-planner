@@ -27,7 +27,9 @@ L'API écoute par défaut sur http://localhost:8787. `GET /health` vérifie la c
 
 ## Authentification opérateur
 
-Les routes opérateur acceptent soit le token technique (pour les clients de confiance), soit une session navigateur. Pour le navigateur, `POST /api/v1/auth/login` échange le mot de passe opérateur contre un cookie signé `HttpOnly`, `SameSite=Strict`, valable 8 heures. En production, le cookie porte aussi l'attribut `Secure` (HTTPS obligatoire). Les tentatives de connexion sont limitées à 5 par adresse IP sur 15 minutes dans chaque instance. `GET /api/v1/auth/session` vérifie la session et `POST /api/v1/auth/logout` la ferme. Le mot de passe et la clé de signature restent côté serveur ; aucun secret n'est nécessaire dans le JavaScript du navigateur. La limitation en mémoire doit être doublée d'une protection au reverse proxy en production et partagée si plusieurs instances sont déployées.\n\nToutes les routes qui manipulent des images ou des programmes acceptent aussi le token technique :
+Les routes opérateur acceptent soit le token technique (pour les clients de confiance), soit une session navigateur. Pour le navigateur, `POST /api/v1/auth/login` échange le mot de passe opérateur contre un cookie signé `HttpOnly`, `SameSite=Strict`, valable 8 heures. En production, le cookie porte aussi l'attribut `Secure` (HTTPS obligatoire). Les tentatives de connexion sont limitées à 5 par adresse IP sur 15 minutes dans chaque instance. `GET /api/v1/auth/session` vérifie la session et `POST /api/v1/auth/logout` la ferme. Le mot de passe et la clé de signature restent côté serveur ; aucun secret n'est nécessaire dans le JavaScript du navigateur. La limitation en mémoire doit être doublée d'une protection au reverse proxy en production et partagée si plusieurs instances sont déployées.
+
+Toutes les routes qui manipulent des images ou des programmes acceptent aussi le token technique :
 
 ```
 Authorization: Bearer <REVIEW_API_TOKEN>
@@ -39,7 +41,10 @@ Le token technique reste exclusivement côté serveur. Sans token technique ni c
 
 | Méthode | Route | Fonction |
 |---|---|---|
-| GET | `/health` | État de l'API et de PostgreSQL |\n| POST | `/api/v1/auth/login` | Ouvrir une session navigateur |\n| GET | `/api/v1/auth/session` | Vérifier la session courante |\n| POST | `/api/v1/auth/logout` | Fermer la session navigateur |
+| GET | `/health` | État de l'API et de PostgreSQL |
+| POST | `/api/v1/auth/login` | Ouvrir une session navigateur |
+| GET | `/api/v1/auth/session` | Vérifier la session courante |
+| POST | `/api/v1/auth/logout` | Fermer la session navigateur |
 | POST | `/api/v1/sources` | Importer un lot via multipart, champs `images` |
 | GET | `/api/v1/programs` | Lister les 50 derniers programmes |
 | GET | `/api/v1/programs/:programId` | Lire le programme, ses lignes et ses sources |
