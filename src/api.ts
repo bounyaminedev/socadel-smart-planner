@@ -26,7 +26,7 @@ export type ScheduleEntry = {
   confidence: number | null;
 };
 
-export type ProgramDetail = ProgramSummary & {
+export type ProgramDetail = Omit<ProgramSummary, '_count'> & {
   batchId: string;
   batch: {
     id: string;
