@@ -7,17 +7,39 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: [],
+      includeAssets: ['favicon.svg'],
       manifest: {
         name: 'SOCADEL Smart Planner',
         short_name: 'SOCADEL Planner',
-        description: 'Programmes de rationnement électrique clairs et vérifiables.',
+        description:
+          'Importez, vérifiez et consultez les programmes de rationnement électrique SOCADEL.',
         lang: 'fr',
         theme_color: '#f5f7fb',
         background_color: '#f5f7fb',
         display: 'standalone',
+        orientation: 'portrait',
         start_url: '/',
-        icons: []
+        scope: '/',
+        icons: [
+          {
+            src: '/pwa-192.svg',
+            sizes: '192x192',
+            type: 'image/svg+xml',
+            purpose: 'any'
+          },
+          {
+            src: '/pwa-512.svg',
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'any'
+          },
+          {
+            src: '/pwa-512.svg',
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'maskable'
+          }
+        ]
       }
     })
   ]
