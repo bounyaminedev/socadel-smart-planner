@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeExtraction } from './normalize.js';
-import { prepareProgramDraft } from './service.js';
+process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/socadel_test?schema=public';
+const { prepareProgramDraft } = await import('./service.js');
 
 const assetId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d';
 const validEntry = {
