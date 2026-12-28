@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, CloudUpload,
+  ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, CloudUpload,
   FileImage, FileText, History, ImagePlus, LayoutDashboard, MapPin, Plus,
   Trash2, X, Zap
 } from 'lucide-react';
@@ -23,6 +23,7 @@ function App() {
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const imagesRef = useRef<SelectedImage[]>([]);
 
   const totalSize = useMemo(
     () => images.reduce((total, item) => total + item.file.size, 0),
@@ -30,8 +31,9 @@ function App() {
   );
 
   useEffect(() => () => {
-    images.forEach((item) => URL.revokeObjectURL(item.preview));
-  }, [images]);
+    imagesRef.current.forEach((item) => URL.revokeObjectURL(item.preview));
+    imagesRef.current = [];
+  }, []);
 
   function addFiles(fileList: FileList | File[]) {
     setError('');
@@ -46,7 +48,7 @@ function App() {
         setError(`« ${file.name} » dépasse la limite de 15 Mo.`);
         continue;
       }
-      if (images.length + valid.length >= MAX_FILES) {
+      if (imagesRef.current.length + valid.length >= MAX_FILES) {
         setError(`La limite est de ${MAX_FILES} images par import.`);
         break;
       }
@@ -56,15 +58,26 @@ function App() {
         preview: URL.createObjectURL(file)
       });
     }
-    if (valid.length) setImages((current) => [...current, ...valid]);
+    if (valid.length) {
+      const next = [...imagesRef.current, ...valid];
+      imagesRef.current = next;
+      setImages(next);
+    }
   }
 
   function removeImage(id: string) {
-    setImages((current) => {
-      const target = current.find((item) => item.id === id);
-      if (target) URL.revokeObjectURL(target.preview);
-      return current.filter((item) => item.id !== id);
-    });
+    const target = imagesRef.current.find((item) => item.id === id);
+    if (target) URL.revokeObjectURL(target.preview);
+    const next = imagesRef.current.filter((item) => item.id !== id);
+    imagesRef.current = next;
+    setImages(next);
+  }
+
+  function clearImages() {
+    imagesRef.current.forEach((item) => URL.revokeObjectURL(item.preview));
+    imagesRef.current = [];
+    setImages([]);
+    setError('');
   }
 
   const pageTitle = page === 'dashboard' ? 'Tableau de bord' : page === 'import' ? 'Importer un communiqué' : 'Historique';
@@ -120,7 +133,7 @@ function App() {
               <small>JPG, PNG, WEBP ou HEIC · 15 Mo maximum par image · {MAX_FILES} images maximum</small>
             </section>
             {error && <div className="form-error" role="alert"><X size={16} /> {error}</div>}
-            <div className="section-heading import-list-heading"><div><h2>Fichiers sélectionnés</h2><p>{images.length} image(s) · {formatBytes(totalSize)}</p></div>{images.length > 0 && <button className="text-button" onClick={() => { images.forEach((item) => URL.revokeObjectURL(item.preview)); setImages([]); setError(''); }}>Tout supprimer</button>}</div>
+            <div className="section-heading import-list-heading"><div><h2>Fichiers sélectionnés</h2><p>{images.length} image(s) · {formatBytes(totalSize)}</p></div>{images.length > 0 && <button className="text-button" onClick={clearImages}>Tout supprimer</button>}</div>
             {images.length === 0 ? <div className="empty-state"><FileImage size={28} /><strong>Aucune image sélectionnée</strong><span>Les aperçus de vos fichiers apparaîtront ici.</span></div> : <>
               <div className="selected-grid">{images.map((item) => <article className="selected-card" key={item.id}><img src={item.preview} alt={item.file.name} /><div className="selected-meta"><strong title={item.file.name}>{item.file.name}</strong><span>{formatBytes(item.file.size)}</span></div><button className="remove-file" aria-label={`Supprimer ${item.file.name}`} onClick={() => removeImage(item.id)}><Trash2 size={16} /></button></article>)}</div>
               <div className="notice-box"><CheckCircle2 size={18} /><p><strong>Import local prêt.</strong> Les fichiers sont prévisualisés dans cette page. L'envoi au serveur et l'analyse IA seront ajoutés dans les prochaines étapes.</p></div>
