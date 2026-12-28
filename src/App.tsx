@@ -38,6 +38,8 @@ function App() {
   const [error, setError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [extractBusy, setExtractBusy] = useState(false);
+  const [uploadedBatchId, setUploadedBatchId] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadMessage, setUploadMessage] = useState('');
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
@@ -161,13 +163,33 @@ function App() {
     try {
       const result = await api.upload(selectedFiles);
       const rejectedText = result.rejected.length ? ` ${result.rejected.length} fichier(s) refusé(s).` : '';
-      setUploadMessage(`${result.accepted.length} image(s) conservée(s) sur le serveur. Lot : ${result.batchId}.${rejectedText} L’analyse OCR sera déclenchée depuis une prochaine étape.`);
+      setUploadedBatchId(result.batchId);
+      setUploadMessage(`${result.accepted.length} image(s) conservée(s) sur le serveur. Lot prêt pour l’analyse.${rejectedText}`);
       setSelectedFiles([]);
       if (fileRef.current) fileRef.current.value = '';
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Échec de l’import.');
     } finally {
       setUploadBusy(false);
+    }
+  }
+
+
+  async function handleExtractBatch() {
+    if (!uploadedBatchId) return;
+    setExtractBusy(true);
+    setError('');
+    setUploadMessage('');
+    try {
+      const result = await api.extractBatch(uploadedBatchId);
+      setUploadMessage(`Analyse terminée : ${result.entriesCreated} ligne(s) détectée(s) pour le ${formatDate(result.programDate)}. Elles restent toutes à contrôler.${result.warnings.length ? ` ${result.warnings.length} avertissement(s) documentaire(s).` : ''}`);
+      setUploadedBatchId(null);
+      setSelectedProgramId(result.programId);
+      setPage('dashboard');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'L’analyse du lot a échoué.');
+    } finally {
+      setExtractBusy(false);
     }
   }
 
@@ -385,6 +407,7 @@ function App() {
                 <button className="primary-button" type="submit" disabled={!selectedFiles.length || uploadBusy}><Upload size={17} /> {uploadBusy ? 'Envoi en cours…' : 'Envoyer au serveur'}</button>
               </form>
               {uploadMessage && <div className="notice-box"><CheckCircle2 size={18} /><p>{uploadMessage}</p></div>}
+              {uploadedBatchId && <div className="extract-panel"><div><strong>Images enregistrées</strong><span>Le moteur Gemini va lire les tableaux. Les résultats ne seront pas publiés sans votre contrôle.</span></div><button className="primary-button" onClick={() => void handleExtractBatch()} disabled={extractBusy}><Zap size={16} /> {extractBusy ? 'Analyse en cours…' : 'Analyser le lot avec Gemini'}</button></div>}
               {error && <div className="form-error" role="alert">{error}</div>}
             </>
           ) : (
