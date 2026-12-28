@@ -8,6 +8,45 @@ export type ProgramSummary = {
   _count: { entries: number };
 };
 
+export type ScheduleEntry = {
+  id: string;
+  programId: string;
+  region: string;
+  city: string;
+  sector: string | null;
+  startTime: string;
+  endTime: string;
+  endsNextDay: boolean;
+  rawText: string | null;
+  reviewStatus: 'PENDING' | 'VALIDATED' | 'REJECTED';
+  sourceAssetId: string | null;
+  sourcePage: number | null;
+  sourceRow: number | null;
+  sourceColumn: number | null;
+  confidence: number | null;
+};
+
+export type ProgramDetail = ProgramSummary & {
+  batchId: string;
+  batch: {
+    id: string;
+    status: string;
+    sources: {
+      id: string;
+      originalName: string;
+      mimeType: string;
+      size: number;
+      sha256: string;
+      createdAt: string;
+    }[];
+  };
+  entries: ScheduleEntry[];
+};
+
+export type EntryUpdate = Pick<ScheduleEntry,
+  'region' | 'city' | 'sector' | 'startTime' | 'endTime' | 'endsNextDay' | 'rawText'
+>;
+
 type ApiErrorBody = { error?: string; code?: string };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -28,6 +67,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function sourceContent(sourceId: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/sources/${sourceId}/content`, {
+    credentials: 'include'
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as ApiErrorBody;
+    throw new Error(body.error || `Impossible de charger l’image source (${response.status}).`);
+  }
+  return response.blob();
+}
+
 export const api = {
   login: (password: string) => request<{ authenticated: true }>('/api/v1/auth/login', {
     method: 'POST',
@@ -36,6 +86,23 @@ export const api = {
   session: () => request<{ authenticated: true }>('/api/v1/auth/session'),
   logout: () => request<{ authenticated: false }>('/api/v1/auth/logout', { method: 'POST' }),
   programs: () => request<{ programs: ProgramSummary[] }>('/api/v1/programs'),
+  program: (programId: string) => request<{ program: ProgramDetail }>(`/api/v1/programs/${programId}`),
+  sourceContent,
+  updateProgramDate: (programId: string, programDate: string) => request<{ message: string }>(`/api/v1/programs/${programId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ programDate })
+  }),
+  updateEntry: (entryId: string, entry: EntryUpdate) => request<{ entry: ScheduleEntry; message: string }>(`/api/v1/entries/${entryId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(entry)
+  }),
+  reviewEntry: (entryId: string, reviewStatus: 'VALIDATED' | 'REJECTED') => request<{ entry: ScheduleEntry }>(`/api/v1/entries/${entryId}/review`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reviewStatus })
+  }),
+  validateProgram: (programId: string) => request<{ status: 'VALIDATED'; entriesValidated: number }>(`/api/v1/programs/${programId}/validate`, {
+    method: 'POST'
+  }),
   upload: (files: File[]) => {
     const body = new FormData();
     files.forEach((file) => body.append('images', file));
