@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeExtraction } from './normalize.js';
 process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/socadel_test?schema=public';
-const { prepareProgramDraft } = await import('./service.js');
+const { prepareProgramDraft, extractUploadedBatch } = await import('./service.js');
 
 const assetId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d';
 const validEntry = {
@@ -60,4 +60,22 @@ test('rejects an empty extraction instead of creating an empty program', () => {
     () => prepareProgramDraft([], [], new Set([assetId])),
     /Aucune ligne/
   );
+});
+
+
+test('does not extract a batch that already has a review program', async () => {
+  let updateCalled = false;
+  const database = {
+    uploadBatch: {
+      findUnique: async () => ({ id: 'batch-id', status: 'REVIEW_REQUIRED', sources: [{ id: assetId, storageKey: 'image.jpg', mimeType: 'image/jpeg', originalName: 'planning.jpg' }] }),
+      update: async () => { updateCalled = true; }
+    },
+    scheduleProgram: { create: async () => { throw new Error('Must not create a duplicate program'); } },
+    $transaction: async () => { throw new Error('Must not start a transaction'); }
+  };
+  await assert.rejects(
+    extractUploadedBatch('batch-id', { name: 'test-provider', extract: async () => ({}) }, database as never),
+    /déjà été extrait/
+  );
+  assert.equal(updateCalled, false);
 });
