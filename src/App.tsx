@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   AlertCircle, ArrowLeft, CalendarDays, Check, CheckCircle2, CloudUpload, FileImage,
   History, LayoutDashboard, LogOut, Plus, RefreshCw, Save, ShieldCheck, Upload, Download,
-  X, Zap
+  X, Zap, Trash2
 } from 'lucide-react';
 import { api, type EntryUpdate, type ProgramDetail, type ProgramSummary, type ScheduleEntry } from './api';
 
@@ -47,6 +47,7 @@ function App() {
   const [detailBusy, setDetailBusy] = useState(false);
   const [detailActionBusy, setDetailActionBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [deletingProgramId, setDeletingProgramId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, EntryUpdate>>({});
   const [sourceImages, setSourceImages] = useState<Record<string, string>>({});
   const [programDateDraft, setProgramDateDraft] = useState('');
@@ -263,6 +264,31 @@ function App() {
     }
   }
 
+  async function deleteProgram(programId: string, programDate: string) {
+    const confirmed = window.confirm(
+      `Supprimer définitivement le programme du ${formatDate(programDate)} ?\\n\\nToutes ses lignes, ses images sources et les données du lot associé seront supprimées. Cette action est irréversible.`
+    );
+    if (!confirmed) return;
+
+    setDeletingProgramId(programId);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.deleteProgram(programId);
+      if (selectedProgramId === programId) {
+        setSelectedProgramId(null);
+        setProgramDetail(null);
+        setSourceImages({});
+      }
+      setNotice(result.message);
+      await loadPrograms();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de supprimer ce programme.');
+    } finally {
+      setDeletingProgramId(null);
+    }
+  }
+
   async function downloadProgramPdf() {
     if (!programDetail || programDetail.status !== 'VALIDATED') return;
     setPdfBusy(true);
@@ -353,6 +379,7 @@ function App() {
             <>
               <div className="welcome-row review-title-row">
                 <div><button className="back-button" onClick={closeProgram}><ArrowLeft size={16} /> Retour aux programmes</button><div className="eyebrow">CONTRÔLE QUALITÉ</div><h1>{programDetail ? `Programme du ${formatDate(programDetail.programDate)}` : 'Chargement du programme'}</h1><p className="subtitle">Comparez les données extraites aux images officielles avant validation.</p></div>
+                {programDetail && <button className="delete-button" onClick={() => void deleteProgram(programDetail.id, programDetail.programDate)} disabled={deletingProgramId === programDetail.id || detailActionBusy}><Trash2 size={15} /> {deletingProgramId === programDetail.id ? 'Suppression…' : 'Supprimer'}</button>}
               </div>
               {error && <div className="form-error" role="alert"><AlertCircle size={16} />{error}</div>}
               {notice && <div className="notice-box"><CheckCircle2 size={18} /><p>{notice}</p></div>}
@@ -446,10 +473,23 @@ function App() {
               </div>
               <div className="section-heading"><div><h2>{page === 'history' ? 'Archives validées' : 'Derniers programmes'}</h2><p>Les programmes non encore extraits n’apparaissent pas dans cette liste.</p></div><button className="refresh-button" onClick={() => void loadPrograms()} disabled={loadingPrograms}><RefreshCw size={15} /> Actualiser</button></div>
               {error && <div className="form-error" role="alert">{error}</div>}
+              {notice && <div className="notice-box"><CheckCircle2 size={18} /><p>{notice}</p></div>}
               {loadingPrograms ? <div className="empty-state">Chargement des programmes…</div> : visiblePrograms.length === 0 ? (
                 <div className="empty-state"><FileImage size={28} /><strong>Aucun programme pour le moment</strong><span>Importez un communiqué. Les programmes apparaîtront ici après extraction.</span><button className="primary-button" onClick={() => setPage('import')}><Plus size={17} /> Importer un communiqué</button></div>
               ) : (
-                <div className="program-list">{visiblePrograms.map((program) => <button className="program-card program-card-button" key={program.id} onClick={() => openProgram(program.id)}><span className="program-icon"><FileImage size={20} /></span><span className="program-info"><strong>Programme du {formatDate(program.programDate)}</strong><span>{program._count.entries} ligne(s) · Créé le {formatDate(program.createdAt)}</span></span><span className={`status ${program.status === 'VALIDATED' ? 'green' : 'amber'}`}>{program.status === 'VALIDATED' ? 'Validé' : program.status === 'REVIEW_REQUIRED' ? 'À contrôler' : program.status}</span><span className="program-open">Ouvrir →</span></button>)}</div>
+                <div className="program-list">{visiblePrograms.map((program) => (
+                  <article className="program-row" key={program.id}>
+                    <button className="program-card program-card-button" onClick={() => openProgram(program.id)}>
+                      <span className="program-icon"><FileImage size={20} /></span>
+                      <span className="program-info"><strong>Programme du {formatDate(program.programDate)}</strong><span>{program._count.entries} ligne(s) · Créé le {formatDate(program.createdAt)}</span></span>
+                      <span className={`status ${program.status === 'VALIDATED' ? 'green' : 'amber'}`}>{program.status === 'VALIDATED' ? 'Validé' : program.status === 'REVIEW_REQUIRED' ? 'À contrôler' : program.status}</span>
+                      <span className="program-open">Ouvrir →</span>
+                    </button>
+                    <button className="delete-icon-button" aria-label={`Supprimer le programme du ${formatDate(program.programDate)}`} title="Supprimer le programme" onClick={() => void deleteProgram(program.id, program.programDate)} disabled={deletingProgramId === program.id}>
+                      <Trash2 size={16} />
+                    </button>
+                  </article>
+                ))}</div>
               )}
             </>
           )}
