@@ -8,7 +8,8 @@ const envSchema = z.object({
   UPLOAD_DIR: z.string().default('./private-uploads'),
   MAX_UPLOAD_FILES: z.coerce.number().int().min(1).max(20).default(20),
   MAX_UPLOAD_BYTES: z.coerce.number().int().min(1024).max(15 * 1024 * 1024).default(15 * 1024 * 1024),
-  CORS_ORIGINS: z.string().default('http://localhost:5173')
+  CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  DATABASE_URL: z.string().url()
 });
 
 const parsed = envSchema.safeParse(process.env);
