@@ -1,19 +1,19 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const COOKIE_NAME = '__Host-socadel_session';
+const COOKIE_NAME = 'socadel_session';
 const SESSION_DURATION_SECONDS = 8 * 60 * 60;
 
 function signature(expiresAt: string, secret: string): string {
   return createHmac('sha256', secret).update(`socadel-operator-session:${expiresAt}`).digest('base64url');
 }
 
-export function createSessionCookie(secret: string, now = Date.now()): string {
+export function createSessionCookie(secret: string, secure: boolean, now = Date.now()): string {
   const expiresAt = String(Math.floor(now / 1000) + SESSION_DURATION_SECONDS);
-  return `${COOKIE_NAME}=${expiresAt}.${signature(expiresAt, secret)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}`;
+  return `${COOKIE_NAME}=${expiresAt}.${signature(expiresAt, secret)}; Path=/; HttpOnly; ${secure ? 'Secure; ' : ''}SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}`;
 }
 
-export function clearSessionCookie(): string {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+export function clearSessionCookie(secure: boolean): string {
+  return `${COOKIE_NAME}=; Path=/; HttpOnly; ${secure ? 'Secure; ' : ''}SameSite=Strict; Max-Age=0`;
 }
 
 export function isValidSessionCookie(cookieHeader: string | undefined, secret: string | undefined, now = Date.now()): boolean {
