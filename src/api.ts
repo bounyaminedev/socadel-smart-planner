@@ -98,6 +98,7 @@ export const api = {
   logout: () => request<{ authenticated: false }>('/api/v1/auth/logout', { method: 'POST' }),
   programs: () => request<{ programs: ProgramSummary[] }>('/api/v1/programs'),
   program: (programId: string) => request<{ program: ProgramDetail }>(`/api/v1/programs/${programId}`),
+  deleteProgram: (programId: string) => request<{ deleted: true; filesPendingCleanup: number; message: string }>(`/api/v1/programs/${programId}`, { method: 'DELETE' }),
   sourceContent,
   programPdf,
   extractBatch: (batchId: string) => request<{ programId: string; programDate: string; entriesCreated: number; warnings: string[] }>(`/api/v1/batches/${batchId}/extract`, { method: 'POST' }),
