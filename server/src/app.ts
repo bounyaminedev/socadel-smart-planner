@@ -213,7 +213,7 @@ export function createApp() {
       if (!source) { res.status(404).json({ error: 'Image source introuvable.', code: 'SOURCE_NOT_FOUND' }); return; }
       const filePath = path.resolve(uploadDirectory, source.storageKey);
       res.setHeader('Content-Type', source.mimeType);
-      res.setHeader('Content-Disposition', `inline; filename="${source.originalName.replace(/["\\\\]/g, '_')}"`);
+      res.setHeader('Content-Disposition', `inline; filename="${source.originalName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'private, no-store');
       const stream = createReadStream(filePath);
