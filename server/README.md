@@ -90,7 +90,7 @@ Configurer côté serveur uniquement dans `server/.env` (ou dans les secrets pri
 - `GEMINI_API_KEY` : clé API Google AI Studio.
 - `GEMINI_MODEL` : modèle Gemini (par défaut `gemini-2.5-flash`).
 
-Le prompt interdit de déduire ou d'inventer quartiers, horaires et dates. Les résultats passent par validation Zod et restent tous en attente de revue. L’opérateur déclenche l’analyse avec `POST /api/v1/batches/:batchId/extract`. La route exige une session ou un token opérateur et répond `503 OCR_NOT_CONFIGURED` si `GEMINI_API_KEY` est absente. Un lot déjà extrait ne peut pas être traité une seconde fois. Les erreurs du fournisseur sont signalées sans créer de programme partiel. Les candidats créés restent `PENDING` jusqu’au contrôle humain.
+Le prompt demande une lecture structurée des tableaux et la répétition des quartiers explicitement couverts par des cellules fusionnées. Lorsqu'un secteur reste vide et que la ligne/colonne source est connue, une seconde lecture Gemini ciblée tente de le retrouver ; elle ne renseigne le champ que si les coordonnées correspondent exactement et que la confiance atteint 85 %. En cas de doute ou d'échec, le secteur reste vide plutôt que d'être inventé. Les résultats passent par validation Zod et restent tous en attente de revue. L’opérateur déclenche l’analyse avec `POST /api/v1/batches/:batchId/extract`. La route exige une session ou un token opérateur et répond `503 OCR_NOT_CONFIGURED` si `GEMINI_API_KEY` est absente. Un lot déjà extrait ne peut pas être traité une seconde fois. Les erreurs du fournisseur sont signalées sans créer de programme partiel. Les candidats créés restent `PENDING` jusqu’au contrôle humain.
 
 ## Production
 
