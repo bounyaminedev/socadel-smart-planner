@@ -105,6 +105,7 @@ export async function extractUploadedBatch(
   if (batch.sources.length === 0) throw new Error('Ce lot ne contient aucune image.');
   if (batch.status === 'EXTRACTING') throw new Error('Une extraction est déjà en cours pour ce lot.');
   if (batch.status === 'VALIDATED') throw new Error('Un lot déjà validé ne peut pas être réextrait.');
+  if (batch.status === 'REVIEW_REQUIRED') throw new Error('Ce lot a déjà été extrait. Ouvrez son programme pour le contrôler.');
 
   await database.uploadBatch.update({
     where: { id: batchId },
