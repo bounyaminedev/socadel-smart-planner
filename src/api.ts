@@ -88,6 +88,7 @@ export const api = {
   programs: () => request<{ programs: ProgramSummary[] }>('/api/v1/programs'),
   program: (programId: string) => request<{ program: ProgramDetail }>(`/api/v1/programs/${programId}`),
   sourceContent,
+  extractBatch: (batchId: string) => request<{ programId: string; programDate: string; entriesCreated: number; warnings: string[] }>(`/api/v1/batches/${batchId}/extract`, { method: 'POST' }),
   updateProgramDate: (programId: string, programDate: string) => request<{ message: string }>(`/api/v1/programs/${programId}`, {
     method: 'PATCH',
     body: JSON.stringify({ programDate })
