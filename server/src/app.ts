@@ -12,6 +12,8 @@ import { config } from './config.js';
 import { prisma } from './db.js';
 import { createOperatorAuth } from './auth/operator-auth.js';
 import { clearSessionCookie, createSessionCookie, isValidPassword } from './auth/operator-session.js';
+import { GeminiVisionProvider } from './extraction/gemini-provider.js';
+import { extractUploadedBatch } from './extraction/service.js';
 
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -350,6 +352,36 @@ export function createApp() {
     } catch (error) {
       await Promise.all(accepted.map(({ file }) => unlink(file.path).catch(() => undefined)));
       next(error);
+    }
+  });
+
+
+  app.post('/api/v1/batches/:batchId/extract', operatorAuth, async (req, res, next) => {
+    const id = uuidParam.safeParse(req.params.batchId);
+    if (!id.success) {
+      res.status(400).json({ error: 'Identifiant de lot invalide.', code: 'INVALID_BATCH_ID' });
+      return;
+    }
+    if (!config.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'Le moteur OCR n’est pas configuré. Ajoutez GEMINI_API_KEY dans les variables privées du serveur.',
+        code: 'OCR_NOT_CONFIGURED'
+      });
+      return;
+    }
+    try {
+      const provider = new GeminiVisionProvider(config.GEMINI_API_KEY, config.GEMINI_MODEL);
+      const result = await extractUploadedBatch(id.data, provider, prisma, uploadDirectory);
+      res.status(201).json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Échec de l’extraction.';
+      const notFound = message === 'Lot d’images introuvable.';
+      const conflict = message.includes('déjà en cours') || message.includes('déjà extrait') || message.includes('déjà validé');
+      const providerFailure = message.includes('Gemini') || message.includes('réponse') || message.includes('JSON valide');
+      res.status(notFound ? 404 : conflict ? 409 : providerFailure ? 502 : 422).json({
+        error: message,
+        code: notFound ? 'BATCH_NOT_FOUND' : conflict ? 'BATCH_NOT_EXTRACTABLE' : providerFailure ? 'OCR_PROVIDER_ERROR' : 'EXTRACTION_FAILED'
+      });
     }
   });
 
