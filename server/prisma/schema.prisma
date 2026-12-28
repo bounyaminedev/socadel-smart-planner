@@ -40,6 +40,7 @@ model SourceAsset {
   size         Int
   sha256       String
   createdAt    DateTime    @default(now())
+  scheduleEntries ScheduleEntry[]
 
   @@index([sha256])
   @@index([batchId])
@@ -69,6 +70,7 @@ model ScheduleEntry {
   rawText        String?
   reviewStatus   ReviewStatus @default(PENDING)
   sourceAssetId  String?      @db.Uuid
+  sourceAsset    SourceAsset? @relation(fields: [sourceAssetId], references: [id], onDelete: SetNull)
   sourcePage     Int?
   sourceRow      Int?
   sourceColumn   Int?
