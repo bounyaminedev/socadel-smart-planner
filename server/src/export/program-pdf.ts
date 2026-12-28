@@ -42,7 +42,7 @@ function pdfText(value: string, x: number, y: number, size = 10, bold = false): 
 }
 
 function wrap(value: string, maxChars: number): string[] {
-  const words = value.trim().split(/\\s+/);
+  const words = value.trim().split(/\s+/);
   const lines: string[] = [];
   let line = '';
   for (const word of words) {
@@ -130,22 +130,22 @@ export function generateProgramPdf(program: PdfProgram): Buffer {
   pages.forEach((commands, index) => {
     const pageId = pageIds[index];
     const contentId = pageId + 1;
-    const stream = commands.join('\\n');
+    const stream = commands.join('\n');
     objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`;
-    objects[contentId] = `<< /Length ${Buffer.byteLength(stream, 'ascii')} >>\\nstream\\n${stream}\\nendstream`;
+    objects[contentId] = `<< /Length ${Buffer.byteLength(stream, 'ascii')} >>\nstream\n${stream}\nendstream`;
   });
 
-  let document = '%PDF-1.4\\n';
+  let document = '%PDF-1.4\n';
   const offsets = [0];
   for (let id = 1; id < objects.length; id++) {
     offsets[id] = Buffer.byteLength(document, 'ascii');
-    document += `${id} 0 obj\\n${objects[id]}\\nendobj\\n`;
+    document += `${id} 0 obj\n${objects[id]}\nendobj\n`;
   }
   const xrefOffset = Buffer.byteLength(document, 'ascii');
-  document += `xref\\n0 ${objects.length}\\n0000000000 65535 f \\n`;
+  document += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
   for (let id = 1; id < objects.length; id++) {
-    document += `${String(offsets[id]).padStart(10, '0')} 00000 n \\n`;
+    document += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
   }
-  document += `trailer\\n<< /Size ${objects.length} /Root 1 0 R >>\\nstartxref\\n${xrefOffset}\\n%%EOF`;
+  document += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
   return Buffer.from(document, 'ascii');
 }
