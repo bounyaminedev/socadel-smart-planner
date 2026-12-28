@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   validate:
-    name: Typecheck and production build
+    name: Frontend typecheck, tests and build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies
+      - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
 
       - name: TypeScript validation
@@ -33,4 +33,28 @@ jobs:
         run: npm test
 
       - name: Production build
+        run: npm run build
+
+  validate-api:
+    name: API typecheck and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install API dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: API TypeScript validation
+        run: npm run typecheck
+
+      - name: API production build
         run: npm run build
