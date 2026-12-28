@@ -2,6 +2,7 @@ import cors from 'cors';
 import express, { type ErrorRequestHandler } from 'express';
 import helmet from 'helmet';
 import multer from 'multer';
+import { z } from 'zod';
 import { fileTypeFromFile } from 'file-type';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -9,6 +10,7 @@ import { mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.js';
 import { prisma } from './db.js';
+import { createOperatorAuth } from './auth/operator-auth.js';
 
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -60,6 +62,166 @@ export function createApp() {
   }));
   app.use(express.json({ limit: '32kb' }));
 
+  const operatorAuth = createOperatorAuth(config.REVIEW_API_TOKEN);
+  const uuidParam = z.string().uuid();
+  const dateParam = z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  });
+  const entryUpdateSchema = z.object({
+    region: z.string().trim().min(2).max(100),
+    city: z.string().trim().min(2).max(120),
+    sector: z.string().trim().min(1).max(160).nullable(),
+    startTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
+    endTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
+    endsNextDay: z.boolean(),
+    rawText: z.string().max(2000).nullable()
+  }).strict().superRefine((entry, context) => {
+    const start = Number(entry.startTime.slice(0, 2)) * 60 + Number(entry.startTime.slice(3));
+    const end = Number(entry.endTime.slice(0, 2)) * 60 + Number(entry.endTime.slice(3));
+    if (start === end || entry.endsNextDay !== (end < start)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['endsNextDay'], message: 'La plage horaire ou son passage au jour suivant est incohérent.' });
+    }
+  });
+
+  // All source uploads and program-review operations require the operator token.
+  app.get('/api/v1/programs', operatorAuth, async (_req, res, next) => {
+    try {
+      const programs = await prisma.scheduleProgram.findMany({
+        orderBy: [{ programDate: 'desc' }, { createdAt: 'desc' }],
+        take: 50,
+        select: {
+          id: true, programDate: true, status: true, createdAt: true,
+          _count: { select: { entries: true } }
+        }
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ programs });
+    } catch (error) { next(error); }
+  });
+
+  app.get('/api/v1/programs/:programId', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.programId);
+      if (!id.success) { res.status(400).json({ error: 'Identifiant de programme invalide.', code: 'INVALID_ID' }); return; }
+      const program = await prisma.scheduleProgram.findUnique({
+        where: { id: id.data },
+        include: {
+          batch: { select: { id: true, status: true, sources: { select: {
+            id: true, originalName: true, mimeType: true, size: true, sha256: true, createdAt: true
+          } } } },
+          entries: { orderBy: [{ region: 'asc' }, { city: 'asc' }, { sector: 'asc' }, { startTime: 'asc' }] }
+        }
+      });
+      if (!program) { res.status(404).json({ error: 'Programme introuvable.', code: 'PROGRAM_NOT_FOUND' }); return; }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ program });
+    } catch (error) { next(error); }
+  });
+
+  app.patch('/api/v1/programs/:programId', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.programId);
+      const body = z.object({ programDate: dateParam }).strict().safeParse(req.body);
+      if (!id.success || !body.success) {
+        res.status(400).json({ error: 'Identifiant ou date de programme invalide.', code: 'INVALID_INPUT' }); return;
+      }
+      const updated = await prisma.scheduleProgram.updateMany({
+        where: { id: id.data, status: 'REVIEW_REQUIRED' },
+        data: { programDate: new Date(`${body.data.programDate}T00:00:00.000Z`) }
+      });
+      if (updated.count === 0) {
+        const exists = await prisma.scheduleProgram.findUnique({ where: { id: id.data }, select: { id: true } });
+        res.status(exists ? 409 : 404).json({ error: exists ? 'Ce programme ne peut plus être modifié.' : 'Programme introuvable.', code: exists ? 'PROGRAM_LOCKED' : 'PROGRAM_NOT_FOUND' });
+        return;
+      }
+      res.json({ message: 'Date du programme mise à jour.', programDate: body.data.programDate });
+    } catch (error) { next(error); }
+  });
+
+  app.patch('/api/v1/entries/:entryId', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.entryId);
+      const body = entryUpdateSchema.safeParse(req.body);
+      if (!id.success || !body.success) {
+        res.status(400).json({ error: 'Données de ligne invalides.', code: 'INVALID_ENTRY' }); return;
+      }
+      const existing = await prisma.scheduleEntry.findUnique({
+        where: { id: id.data },
+        select: { id: true, program: { select: { status: true } } }
+      });
+      if (!existing) { res.status(404).json({ error: 'Ligne introuvable.', code: 'ENTRY_NOT_FOUND' }); return; }
+      if (existing.program.status !== 'REVIEW_REQUIRED') {
+        res.status(409).json({ error: 'Ce programme est verrouillé.', code: 'PROGRAM_LOCKED' }); return;
+      }
+      const entry = await prisma.scheduleEntry.update({
+        where: { id: id.data },
+        data: { ...body.data, reviewStatus: 'PENDING' }
+      });
+      res.json({ entry, message: 'Ligne corrigée. Elle doit être validée à nouveau.' });
+    } catch (error) { next(error); }
+  });
+
+  app.patch('/api/v1/entries/:entryId/review', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.entryId);
+      const body = z.object({ reviewStatus: z.enum(['VALIDATED', 'REJECTED']) }).strict().safeParse(req.body);
+      if (!id.success || !body.success) {
+        res.status(400).json({ error: 'Statut de revue invalide.', code: 'INVALID_REVIEW_STATUS' }); return;
+      }
+      const existing = await prisma.scheduleEntry.findUnique({
+        where: { id: id.data },
+        select: { id: true, program: { select: { status: true } } }
+      });
+      if (!existing) { res.status(404).json({ error: 'Ligne introuvable.', code: 'ENTRY_NOT_FOUND' }); return; }
+      if (existing.program.status !== 'REVIEW_REQUIRED') {
+        res.status(409).json({ error: 'Ce programme est verrouillé.', code: 'PROGRAM_LOCKED' }); return;
+      }
+      const entry = await prisma.scheduleEntry.update({ where: { id: id.data }, data: { reviewStatus: body.data.reviewStatus } });
+      res.json({ entry });
+    } catch (error) { next(error); }
+  });
+
+  app.post('/api/v1/programs/:programId/validate', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.programId);
+      if (!id.success) { res.status(400).json({ error: 'Identifiant de programme invalide.', code: 'INVALID_ID' }); return; }
+      const result = await prisma.$transaction(async (tx) => {
+        const program = await tx.scheduleProgram.findUnique({
+          where: { id: id.data }, include: { entries: { select: { reviewStatus: true } } }
+        });
+        if (!program) return { kind: 'missing' as const };
+        if (program.status !== 'REVIEW_REQUIRED') return { kind: 'locked' as const };
+        const pending = program.entries.filter((entry) => entry.reviewStatus !== 'VALIDATED').length;
+        if (program.entries.length === 0 || pending > 0) return { kind: 'incomplete' as const, pending, total: program.entries.length };
+        await tx.scheduleProgram.update({ where: { id: id.data }, data: { status: 'VALIDATED' } });
+        await tx.uploadBatch.update({ where: { id: program.batchId }, data: { status: 'VALIDATED' } });
+        return { kind: 'validated' as const, total: program.entries.length };
+      });
+      if (result.kind === 'missing') { res.status(404).json({ error: 'Programme introuvable.', code: 'PROGRAM_NOT_FOUND' }); return; }
+      if (result.kind === 'locked') { res.status(409).json({ error: 'Ce programme est déjà verrouillé.', code: 'PROGRAM_LOCKED' }); return; }
+      if (result.kind === 'incomplete') { res.status(409).json({ error: 'Toutes les lignes doivent être contrôlées et validées.', code: 'REVIEW_INCOMPLETE', pending: result.pending, total: result.total }); return; }
+      res.json({ status: 'VALIDATED', entriesValidated: result.total });
+    } catch (error) { next(error); }
+  });
+
+  app.get('/api/v1/sources/:sourceId/content', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.sourceId);
+      if (!id.success) { res.status(400).json({ error: 'Identifiant de source invalide.', code: 'INVALID_ID' }); return; }
+      const source = await prisma.sourceAsset.findUnique({ where: { id: id.data }, select: { storageKey: true, mimeType: true, originalName: true } });
+      if (!source) { res.status(404).json({ error: 'Image source introuvable.', code: 'SOURCE_NOT_FOUND' }); return; }
+      const filePath = path.resolve(uploadDirectory, source.storageKey);
+      res.setHeader('Content-Type', source.mimeType);
+      res.setHeader('Content-Disposition', `inline; filename="${source.originalName.replace(/["\\\\]/g, '_')}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      const stream = createReadStream(filePath);
+      stream.on('error', next);
+      stream.pipe(res);
+    } catch (error) { next(error); }
+  });
+
   app.get('/health', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
@@ -69,7 +231,7 @@ export function createApp() {
     }
   });
 
-  app.post('/api/v1/sources', upload.array('images', config.MAX_UPLOAD_FILES), async (req, res, next) => {
+  app.post('/api/v1/sources', operatorAuth, upload.array('images', config.MAX_UPLOAD_FILES), async (req, res, next) => {
     const files = (req.files ?? []) as Express.Multer.File[];
     if (files.length === 0) {
       res.status(400).json({ error: 'Aucune image reçue.', code: 'NO_FILES' });
