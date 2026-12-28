@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  CalendarDays, CheckCircle2, CloudUpload, FileImage, History, LayoutDashboard,
-  LogOut, Plus, RefreshCw, ShieldCheck, Upload, Zap
+  AlertCircle, ArrowLeft, CalendarDays, Check, CheckCircle2, CloudUpload, FileImage,
+  History, LayoutDashboard, LogOut, Plus, RefreshCw, Save, ShieldCheck, Upload,
+  X, Zap
 } from 'lucide-react';
-import { api, type ProgramSummary } from './api';
+import { api, type EntryUpdate, type ProgramDetail, type ProgramSummary, type ScheduleEntry } from './api';
 
 type Page = 'dashboard' | 'import' | 'history';
 type AuthState = 'checking' | 'signed-out' | 'signed-in';
@@ -14,6 +15,18 @@ function formatDate(value: string) {
 
 function formatBytes(value: number) {
   return value < 1024 * 1024 ? `${Math.round(value / 1024)} Ko` : `${(value / 1024 / 1024).toFixed(1)} Mo`;
+}
+
+function entryDraft(entry: ScheduleEntry): EntryUpdate {
+  return {
+    region: entry.region,
+    city: entry.city,
+    sector: entry.sector,
+    startTime: entry.startTime,
+    endTime: entry.endTime,
+    endsNextDay: entry.endsNextDay,
+    rawText: entry.rawText
+  };
 }
 
 function App() {
@@ -27,6 +40,14 @@ function App() {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadMessage, setUploadMessage] = useState('');
+  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
+  const [programDetail, setProgramDetail] = useState<ProgramDetail | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailActionBusy, setDetailActionBusy] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, EntryUpdate>>({});
+  const [sourceImages, setSourceImages] = useState<Record<string, string>>({});
+  const [programDateDraft, setProgramDateDraft] = useState('');
+  const [notice, setNotice] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadPrograms = useCallback(async () => {
@@ -42,6 +63,13 @@ function App() {
     }
   }, []);
 
+  const refreshProgramDetail = useCallback(async (programId: string) => {
+    const result = await api.program(programId);
+    setProgramDetail(result.program);
+    setProgramDateDraft(result.program.programDate.slice(0, 10));
+    setDrafts(Object.fromEntries(result.program.entries.map((entry) => [entry.id, entryDraft(entry)])));
+  }, []);
+
   useEffect(() => {
     let active = true;
     api.session().then(() => {
@@ -55,6 +83,48 @@ function App() {
   useEffect(() => {
     if (auth === 'signed-in') void loadPrograms();
   }, [auth, loadPrograms]);
+
+  useEffect(() => {
+    if (!selectedProgramId) {
+      setProgramDetail(null);
+      setSourceImages({});
+      return;
+    }
+    let active = true;
+    setDetailBusy(true);
+    setError('');
+    refreshProgramDetail(selectedProgramId).catch((cause) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'Impossible de charger ce programme.');
+    }).finally(() => {
+      if (active) setDetailBusy(false);
+    });
+    return () => { active = false; };
+  }, [selectedProgramId, refreshProgramDetail]);
+
+  useEffect(() => {
+    if (!programDetail) {
+      setSourceImages({});
+      return;
+    }
+    let active = true;
+    const createdUrls: string[] = [];
+    Promise.all(programDetail.batch.sources.map(async (source) => {
+      try {
+        const blob = await api.sourceContent(source.id);
+        const url = URL.createObjectURL(blob);
+        createdUrls.push(url);
+        return [source.id, url] as const;
+      } catch {
+        return [source.id, ''] as const;
+      }
+    })).then((pairs) => {
+      if (active) setSourceImages(Object.fromEntries(pairs));
+    });
+    return () => {
+      active = false;
+      createdUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [programDetail]);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,12 +146,13 @@ function App() {
       await api.logout();
     } finally {
       setPrograms([]);
+      setSelectedProgramId(null);
       setAuth('signed-out');
       setPage('dashboard');
     }
   }
 
-  async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
+  async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedFiles.length) return;
     setUploadBusy(true);
@@ -89,13 +160,100 @@ function App() {
     setUploadMessage('');
     try {
       const result = await api.upload(selectedFiles);
-      setUploadMessage(`${result.accepted.length} image(s) conservée(s) sur le serveur. Lot : ${result.batchId}. L'extraction automatique sera activée dans une prochaine étape.`);
+      const rejectedText = result.rejected.length ? ` ${result.rejected.length} fichier(s) refusé(s).` : '';
+      setUploadMessage(`${result.accepted.length} image(s) conservée(s) sur le serveur. Lot : ${result.batchId}.${rejectedText} L’analyse OCR sera déclenchée depuis une prochaine étape.`);
       setSelectedFiles([]);
       if (fileRef.current) fileRef.current.value = '';
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Échec de l’import.');
     } finally {
       setUploadBusy(false);
+    }
+  }
+
+  function openProgram(programId: string) {
+    setError('');
+    setNotice('');
+    setSelectedProgramId(programId);
+  }
+
+  function closeProgram() {
+    setSelectedProgramId(null);
+    setProgramDetail(null);
+    setNotice('');
+    void loadPrograms();
+  }
+
+  function updateDraft(entryId: string, field: keyof EntryUpdate, value: string | boolean | null) {
+    setDrafts((current) => ({
+      ...current,
+      [entryId]: { ...current[entryId], [field]: value }
+    }));
+  }
+
+  async function saveEntry(entryId: string) {
+    const draft = drafts[entryId];
+    if (!draft || !selectedProgramId) return;
+    setDetailActionBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.updateEntry(entryId, draft);
+      await refreshProgramDetail(selectedProgramId);
+      setNotice('Correction enregistrée. Cette ligne doit être validée à nouveau.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible d’enregistrer la correction.');
+    } finally {
+      setDetailActionBusy(false);
+    }
+  }
+
+  async function reviewEntry(entryId: string, reviewStatus: 'VALIDATED' | 'REJECTED') {
+    if (!selectedProgramId) return;
+    setDetailActionBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.reviewEntry(entryId, reviewStatus);
+      await refreshProgramDetail(selectedProgramId);
+      setNotice(reviewStatus === 'VALIDATED' ? 'Ligne validée.' : 'Ligne signalée comme rejetée.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de mettre à jour le statut.');
+    } finally {
+      setDetailActionBusy(false);
+    }
+  }
+
+  async function saveProgramDate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedProgramId) return;
+    setDetailActionBusy(true);
+    setError('');
+    try {
+      await api.updateProgramDate(selectedProgramId, programDateDraft);
+      await refreshProgramDetail(selectedProgramId);
+      setNotice('Date du programme mise à jour.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de modifier la date.');
+    } finally {
+      setDetailActionBusy(false);
+    }
+  }
+
+  async function validateProgram() {
+    if (!selectedProgramId) return;
+    setDetailActionBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.validateProgram(selectedProgramId);
+      setNotice(`Programme validé : ${result.entriesValidated} ligne(s) contrôlée(s).`);
+      await refreshProgramDetail(selectedProgramId);
+      await loadPrograms();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Le programme ne peut pas encore être validé.');
+    } finally {
+      setDetailActionBusy(false);
     }
   }
 
@@ -124,27 +282,98 @@ function App() {
   const visiblePrograms = page === 'history'
     ? programs.filter((program) => program.status === 'VALIDATED')
     : programs;
+  const reviewedCount = programDetail?.entries.filter((entry) => entry.reviewStatus === 'VALIDATED').length ?? 0;
+  const pendingCount = programDetail?.entries.filter((entry) => entry.reviewStatus !== 'VALIDATED').length ?? 0;
+  const canValidate = Boolean(programDetail && programDetail.status === 'REVIEW_REQUIRED' && programDetail.entries.length > 0 && pendingCount === 0);
 
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="#accueil" onClick={(event) => { event.preventDefault(); setPage('dashboard'); }}>
+        <a className="brand" href="#accueil" onClick={(event) => { event.preventDefault(); setPage('dashboard'); setSelectedProgramId(null); }}>
           <span className="brand-mark"><Zap size={21} fill="currentColor" /></span>
           <span><strong>SOCADEL</strong><small>SMART PLANNER</small></span>
         </a>
         <div className="side-label">ESPACE OPÉRATEUR</div>
-        <button className={`nav-item ${page === 'dashboard' ? 'active' : ''}`} onClick={() => setPage('dashboard')}><LayoutDashboard size={18} /> Programmes</button>
-        <button className={`nav-item ${page === 'import' ? 'active' : ''}`} onClick={() => setPage('import')}><CloudUpload size={18} /> Nouvel import</button>
-        <button className={`nav-item ${page === 'history' ? 'active' : ''}`} onClick={() => setPage('history')}><History size={18} /> Historique validé</button>
+        <button className={`nav-item ${page === 'dashboard' && !selectedProgramId ? 'active' : ''}`} onClick={() => { setSelectedProgramId(null); setPage('dashboard'); }}><LayoutDashboard size={18} /> Programmes</button>
+        <button className={`nav-item ${page === 'import' ? 'active' : ''}`} onClick={() => { setSelectedProgramId(null); setPage('import'); }}><CloudUpload size={18} /> Nouvel import</button>
+        <button className={`nav-item ${page === 'history' ? 'active' : ''}`} onClick={() => { setSelectedProgramId(null); setPage('history'); }}><History size={18} /> Historique validé</button>
         <div className="sidebar-bottom"><span className="online-dot" /> Session opérateur active</div>
       </aside>
       <section className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">Espace opérateur <span>/</span> {page === 'import' ? 'Nouvel import' : page === 'history' ? 'Historique validé' : 'Programmes'}</div>
+          <div className="breadcrumb">Espace opérateur <span>/</span> {selectedProgramId ? 'Contrôle du programme' : page === 'import' ? 'Nouvel import' : page === 'history' ? 'Historique validé' : 'Programmes'}</div>
           <div className="topbar-right"><span className="today"><CalendarDays size={16} /> {formatDate(new Date().toISOString())}</span><button className="logout-button" onClick={() => void handleLogout()} aria-label="Déconnexion"><LogOut size={17} /></button></div>
         </header>
         <div className="content">
-          {page === 'import' ? (
+          {selectedProgramId ? (
+            <>
+              <div className="welcome-row review-title-row">
+                <div><button className="back-button" onClick={closeProgram}><ArrowLeft size={16} /> Retour aux programmes</button><div className="eyebrow">CONTRÔLE QUALITÉ</div><h1>{programDetail ? `Programme du ${formatDate(programDetail.programDate)}` : 'Chargement du programme'}</h1><p className="subtitle">Comparez les données extraites aux images officielles avant validation.</p></div>
+              </div>
+              {error && <div className="form-error" role="alert"><AlertCircle size={16} />{error}</div>}
+              {notice && <div className="notice-box"><CheckCircle2 size={18} /><p>{notice}</p></div>}
+              {detailBusy || !programDetail ? <div className="empty-state">Chargement des données du programme…</div> : (
+                <>
+                  <div className="review-overview">
+                    <div><span>État du programme</span><strong>{programDetail.status === 'VALIDATED' ? 'Validé et verrouillé' : 'En attente de contrôle'}</strong></div>
+                    <div><span>Lignes contrôlées</span><strong>{reviewedCount} / {programDetail.entries.length}</strong></div>
+                    <div><span>À vérifier</span><strong>{pendingCount}</strong></div>
+                  </div>
+                  {programDetail.status === 'REVIEW_REQUIRED' && (
+                    <form className="date-editor" onSubmit={(event) => void saveProgramDate(event)}>
+                      <label htmlFor="program-date">Date officielle du programme</label>
+                      <input id="program-date" type="date" value={programDateDraft} onChange={(event) => setProgramDateDraft(event.target.value)} required />
+                      <button className="secondary-button" type="submit" disabled={detailActionBusy}><Save size={15} /> Enregistrer la date</button>
+                    </form>
+                  )}
+                  <div className="section-heading"><div><h2>Images sources</h2><p>Documents originaux conservés sur le serveur.</p></div></div>
+                  <div className="source-grid">
+                    {programDetail.batch.sources.map((source) => (
+                      <article className="source-card" key={source.id}>
+                        {sourceImages[source.id] ? <a href={sourceImages[source.id]} target="_blank" rel="noreferrer"><img src={sourceImages[source.id]} alt={source.originalName} /></a> : <div className="source-unavailable"><FileImage size={22} /><span>Image non disponible</span></div>}
+                        <div><strong>{source.originalName}</strong><span>{formatBytes(source.size)} · SHA-256 {source.sha256.slice(0, 12)}…</span></div>
+                      </article>
+                    ))}
+                  </div>
+                  <div className="section-heading"><div><h2>Lignes du programme</h2><p>Chaque ligne doit être vérifiée et validée individuellement.</p></div></div>
+                  {programDetail.entries.length === 0 ? <div className="empty-state">Aucune ligne extraite. Le programme ne peut pas être validé.</div> : (
+                    <div className="entry-list">
+                      {programDetail.entries.map((entry, index) => {
+                        const draft = drafts[entry.id] ?? entryDraft(entry);
+                        const source = programDetail.batch.sources.find((item) => item.id === entry.sourceAssetId);
+                        const locked = programDetail.status !== 'REVIEW_REQUIRED';
+                        return (
+                          <article className="entry-card" key={entry.id}>
+                            <div className="entry-card-heading"><div><span className="entry-number">LIGNE {index + 1}</span><strong>{entry.region} · {entry.city}</strong></div><span className={`review-status ${entry.reviewStatus.toLowerCase()}`}>{entry.reviewStatus === 'VALIDATED' ? 'Contrôlée' : entry.reviewStatus === 'REJECTED' ? 'Rejetée' : 'À vérifier'}</span></div>
+                            <div className="entry-fields">
+                              <label>Région<input value={draft.region} disabled={locked} onChange={(event) => updateDraft(entry.id, 'region', event.target.value)} required /></label>
+                              <label>Ville<input value={draft.city} disabled={locked} onChange={(event) => updateDraft(entry.id, 'city', event.target.value)} required /></label>
+                              <label className="field-wide">Quartier / secteur<input value={draft.sector ?? ''} disabled={locked} placeholder="Non précisé dans la source" onChange={(event) => updateDraft(entry.id, 'sector', event.target.value || null)} /></label>
+                              <label>Début<input type="time" value={draft.startTime} disabled={locked} onChange={(event) => updateDraft(entry.id, 'startTime', event.target.value)} required /></label>
+                              <label>Fin<input type="time" value={draft.endTime} disabled={locked} onChange={(event) => updateDraft(entry.id, 'endTime', event.target.value)} required /></label>
+                              <label className="overnight-toggle"><input type="checkbox" checked={draft.endsNextDay} disabled={locked} onChange={(event) => updateDraft(entry.id, 'endsNextDay', event.target.checked)} /> Se termine le lendemain</label>
+                              <label className="field-wide">Texte source / note<textarea value={draft.rawText ?? ''} disabled={locked} onChange={(event) => updateDraft(entry.id, 'rawText', event.target.value || null)} rows={2} /></label>
+                            </div>
+                            <div className="entry-provenance">
+                              <span>{source ? `Source : ${source.originalName}` : 'Source non associée'}</span>
+                              <span>Page {entry.sourcePage ?? '—'} · Ligne {entry.sourceRow ?? '—'} · Colonne {entry.sourceColumn ?? '—'}</span>
+                              <span>Confiance : {entry.confidence === null ? 'non renseignée' : `${Math.round(entry.confidence * 100)} %`}</span>
+                            </div>
+                            {!locked && <div className="entry-actions">
+                              <button className="secondary-button" onClick={() => void saveEntry(entry.id)} disabled={detailActionBusy}><Save size={14} /> Enregistrer correction</button>
+                              <button className="reject-button" onClick={() => void reviewEntry(entry.id, 'REJECTED')} disabled={detailActionBusy}><X size={14} /> Rejeter</button>
+                              <button className="approve-button" onClick={() => void reviewEntry(entry.id, 'VALIDATED')} disabled={detailActionBusy}><Check size={14} /> Valider la ligne</button>
+                            </div>}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {programDetail.status === 'REVIEW_REQUIRED' && <div className="final-validation"><div><strong>Validation finale</strong><span>{pendingCount === 0 ? 'Toutes les lignes sont contrôlées.' : `${pendingCount} ligne(s) restent à contrôler ou à corriger.`}</span></div><button className="primary-button" onClick={() => void validateProgram()} disabled={!canValidate || detailActionBusy}><CheckCircle2 size={17} /> Valider le programme</button></div>}
+                </>
+              )}
+            </>
+          ) : page === 'import' ? (
             <>
               <div className="welcome-row"><div><div className="eyebrow">NOUVEAU TRAITEMENT</div><h1>Importer un communiqué</h1><p className="subtitle">Les images seront conservées en privé sur le serveur pour leur analyse.</p></div></div>
               <form className="upload-zone" onSubmit={handleUpload}>
@@ -156,6 +385,7 @@ function App() {
                 <button className="primary-button" type="submit" disabled={!selectedFiles.length || uploadBusy}><Upload size={17} /> {uploadBusy ? 'Envoi en cours…' : 'Envoyer au serveur'}</button>
               </form>
               {uploadMessage && <div className="notice-box"><CheckCircle2 size={18} /><p>{uploadMessage}</p></div>}
+              {error && <div className="form-error" role="alert">{error}</div>}
             </>
           ) : (
             <>
@@ -173,11 +403,10 @@ function App() {
               {loadingPrograms ? <div className="empty-state">Chargement des programmes…</div> : visiblePrograms.length === 0 ? (
                 <div className="empty-state"><FileImage size={28} /><strong>Aucun programme pour le moment</strong><span>Importez un communiqué. Les programmes apparaîtront ici après extraction.</span><button className="primary-button" onClick={() => setPage('import')}><Plus size={17} /> Importer un communiqué</button></div>
               ) : (
-                <div className="program-list">{visiblePrograms.map((program) => <article className="program-card" key={program.id}><div className="program-icon"><FileImage size={20} /></div><div className="program-info"><strong>Programme du {formatDate(program.programDate)}</strong><span>{program._count.entries} ligne(s) · Créé le {formatDate(program.createdAt)}</span></div><span className={`status ${program.status === 'VALIDATED' ? 'green' : 'amber'}`}>{program.status === 'VALIDATED' ? 'Validé' : program.status === 'REVIEW_REQUIRED' ? 'À contrôler' : program.status}</span></article>)}</div>
+                <div className="program-list">{visiblePrograms.map((program) => <button className="program-card program-card-button" key={program.id} onClick={() => openProgram(program.id)}><span className="program-icon"><FileImage size={20} /></span><span className="program-info"><strong>Programme du {formatDate(program.programDate)}</strong><span>{program._count.entries} ligne(s) · Créé le {formatDate(program.createdAt)}</span></span><span className={`status ${program.status === 'VALIDATED' ? 'green' : 'amber'}`}>{program.status === 'VALIDATED' ? 'Validé' : program.status === 'REVIEW_REQUIRED' ? 'À contrôler' : program.status}</span><span className="program-open">Ouvrir →</span></button>)}</div>
               )}
             </>
           )}
-          {error && page === 'import' && <div className="form-error" role="alert">{error}</div>}
           <footer>SOCADEL SMART PLANNER <span>•</span> Données réelles, contrôlées et traçables.</footer>
         </div>
       </section>
