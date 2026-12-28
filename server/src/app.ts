@@ -53,6 +53,7 @@ export function createApp() {
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(cors({
+    credentials: true,
     origin(origin, callback) {
       if (!origin || config.corsOrigins.includes(origin)) {
         callback(null, true);
