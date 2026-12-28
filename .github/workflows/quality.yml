@@ -56,5 +56,8 @@ jobs:
       - name: API TypeScript validation
         run: npm run typecheck
 
+      - name: API extraction tests
+        run: npm test
+
       - name: API production build
         run: npm run build
