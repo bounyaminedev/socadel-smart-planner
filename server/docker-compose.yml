@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: socadel-smart-planner-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: socadel_planner
+      POSTGRES_USER: socadel
+      POSTGRES_PASSWORD: socadel_local_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - socadel_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U socadel -d socadel_planner"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  socadel_postgres_data:
