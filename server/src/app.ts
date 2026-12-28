@@ -64,7 +64,7 @@ export function createApp() {
 
   const operatorAuth = createOperatorAuth(config.REVIEW_API_TOKEN);
   const uuidParam = z.string().uuid();
-  const dateParam = z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).refine((value) => {
+  const dateParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
     const date = new Date(`${value}T00:00:00.000Z`);
     return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
   });
@@ -72,8 +72,8 @@ export function createApp() {
     region: z.string().trim().min(2).max(100),
     city: z.string().trim().min(2).max(120),
     sector: z.string().trim().min(1).max(160).nullable(),
-    startTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
-    endTime: z.string().regex(/^([01]\\d|2[0-3]):[0-5]\\d$/),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     endsNextDay: z.boolean(),
     rawText: z.string().max(2000).nullable()
   }).strict().superRefine((entry, context) => {
