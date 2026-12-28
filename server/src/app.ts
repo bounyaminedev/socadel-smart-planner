@@ -8,22 +8,9 @@ import { createReadStream } from 'node:fs';
 import { mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.js';
+import { prisma } from './db.js';
 
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const extensionByMime: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp'
-};
-
-type StoredSource = {
-  id: string;
-  originalName: string;
-  mimeType: string;
-  size: number;
-  sha256: string;
-  createdAt: string;
-};
 
 const uploadDirectory = path.resolve(config.UPLOAD_DIR);
 const storage = multer.diskStorage({
@@ -73,8 +60,13 @@ export function createApp() {
   }));
   app.use(express.json({ limit: '32kb' }));
 
-  app.get('/health', (_req, res) => {
-    res.status(200).json({ status: 'ok', service: 'socadel-smart-planner-api' });
+  app.get('/health', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.status(200).json({ status: 'ok', database: 'connected', service: 'socadel-smart-planner-api' });
+    } catch {
+      res.status(503).json({ status: 'degraded', database: 'unavailable', service: 'socadel-smart-planner-api' });
+    }
   });
 
   app.post('/api/v1/sources', upload.array('images', config.MAX_UPLOAD_FILES), async (req, res, next) => {
@@ -84,7 +76,12 @@ export function createApp() {
       return;
     }
 
-    const accepted: StoredSource[] = [];
+    const accepted: {
+      file: Express.Multer.File;
+      originalName: string;
+      mimeType: string;
+      sha256: string;
+    }[] = [];
     const rejected: { name: string; reason: string }[] = [];
 
     for (const file of files) {
@@ -92,30 +89,63 @@ export function createApp() {
         const detected = await fileTypeFromFile(file.path);
         if (!detected || !allowedMimeTypes.has(detected.mime) || detected.mime !== file.mimetype) {
           await unlink(file.path);
-          rejected.push({ name: file.originalname, reason: 'Le contenu réel du fichier ne correspond pas à une image autorisée.' });
+          rejected.push({ name: path.basename(file.originalname), reason: 'Le contenu réel du fichier ne correspond pas à une image autorisée.' });
           continue;
         }
 
         accepted.push({
-          id: path.basename(file.filename),
+          file,
           originalName: path.basename(file.originalname).slice(0, 180),
           mimeType: detected.mime,
-          size: file.size,
-          sha256: await sha256File(file.path),
-          createdAt: new Date().toISOString()
+          sha256: await sha256File(file.path)
         });
       } catch (error) {
         await unlink(file.path).catch(() => undefined);
+        await Promise.all(accepted.map(({ file: acceptedFile }) => unlink(acceptedFile.path).catch(() => undefined)));
         next(error);
         return;
       }
     }
 
-    res.status(accepted.length ? 201 : 422).json({
-      accepted,
-      rejected,
-      message: 'Les fichiers originaux acceptés sont conservés dans un stockage privé.'
-    });
+    if (accepted.length === 0) {
+      res.status(422).json({ accepted: [], rejected, error: 'Aucune image valide dans ce lot.', code: 'NO_VALID_IMAGES' });
+      return;
+    }
+
+    try {
+      const batch = await prisma.uploadBatch.create({
+        data: {
+          sources: {
+            create: accepted.map(({ file, originalName, mimeType, sha256 }) => ({
+              originalName,
+              storageKey: file.filename,
+              mimeType,
+              size: file.size,
+              sha256
+            }))
+          }
+        },
+        include: { sources: true }
+      });
+
+      res.status(201).json({
+        batchId: batch.id,
+        status: batch.status,
+        accepted: batch.sources.map((source) => ({
+          id: source.id,
+          originalName: source.originalName,
+          mimeType: source.mimeType,
+          size: source.size,
+          sha256: source.sha256,
+          createdAt: source.createdAt.toISOString()
+        })),
+        rejected,
+        message: 'Images originales conservées et lot enregistré.'
+      });
+    } catch (error) {
+      await Promise.all(accepted.map(({ file }) => unlink(file.path).catch(() => undefined)));
+      next(error);
+    }
   });
 
   const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
@@ -140,5 +170,11 @@ export function createApp() {
   };
   app.use(errorHandler);
 
-  return { app, prepare: () => mkdir(uploadDirectory, { recursive: true }) };
+  return {
+    app,
+    prepare: async () => {
+      await mkdir(uploadDirectory, { recursive: true });
+      await prisma.$connect();
+    }
+  };
 }
