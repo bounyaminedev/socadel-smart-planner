@@ -78,6 +78,17 @@ async function sourceContent(sourceId: string): Promise<Blob> {
   return response.blob();
 }
 
+async function programPdf(programId: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/programs/${programId}/pdf`, {
+    credentials: 'include'
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as ApiErrorBody;
+    throw new Error(body.error || `Impossible de générer le PDF (${response.status}).`);
+  }
+  return response.blob();
+}
+
 export const api = {
   login: (password: string) => request<{ authenticated: true }>('/api/v1/auth/login', {
     method: 'POST',
@@ -88,6 +99,7 @@ export const api = {
   programs: () => request<{ programs: ProgramSummary[] }>('/api/v1/programs'),
   program: (programId: string) => request<{ program: ProgramDetail }>(`/api/v1/programs/${programId}`),
   sourceContent,
+  programPdf,
   extractBatch: (batchId: string) => request<{ programId: string; programDate: string; entriesCreated: number; warnings: string[] }>(`/api/v1/batches/${batchId}/extract`, { method: 'POST' }),
   updateProgramDate: (programId: string, programDate: string) => request<{ message: string }>(`/api/v1/programs/${programId}`, {
     method: 'PATCH',
