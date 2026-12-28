@@ -11,36 +11,45 @@ interface GeminiProviderOptions {
 }
 
 const extractionPrompt = `
-Tu es un moteur OCR spécialisé dans les tableaux officiels de rationnement électrique SOCADEL au Cameroun.
-Lis uniquement les informations réellement visibles dans l'image. N'invente jamais une ville, un quartier, une date ou un horaire.
+Tu es un moteur OCR expert des tableaux officiels SOCADEL de rationnement électrique au Cameroun.
+Analyse l'image comme un tableau structuré, ligne par ligne et colonne par colonne, et non comme un simple texte.
+
+OBJECTIF PRIORITAIRE : EXTRAIRE LES QUARTIERS / SECTEURS.
+- Identifie d'abord les en-têtes de colonnes, puis les limites de chaque ligne et de chaque cellule.
+- Pour chaque ligne d'horaire, lis la cellule de quartier/secteur correspondante.
+- IMPORTANT : les tableaux utilisent parfois des cellules verticalement fusionnées. Si un nom de quartier est écrit une seule fois dans une cellule fusionnée qui couvre plusieurs lignes, répète exactement ce même nom dans le champ sector de CHAQUE ligne couverte par cette cellule.
+- Ne laisse donc PAS sector à null simplement parce que la cellule est visuellement vide sur une ligne : vérifie si elle est couverte par une cellule fusionnée commencée au-dessus.
+- Suis les bordures, alignements et limites de cellules pour déterminer précisément quelles lignes sont couvertes par une fusion. Ne propage jamais un quartier au-delà de la zone réellement fusionnée.
+- Si une cellule est réellement vide, illisible ou si les limites de fusion ne permettent pas de trancher, utilise null et explique le doute dans warnings.
+- Ne transforme jamais le nom d'une ville, d'une région ou d'une autre colonne en quartier.
+- Préserve fidèlement l'orthographe et les accents visibles. Ne normalise pas les noms propres.
+
 Retourne exclusivement un objet JSON conforme à ce format :
 {
   "entries": [{
     "programDate": "YYYY-MM-DD",
     "region": "nom exact de la région",
     "city": "nom exact de la ville",
-    "sector": "quartier/secteur visible ou null",
+    "sector": "quartier/secteur visible, y compris valeur héritée d'une cellule fusionnée, ou null",
     "startTime": "HH:mm",
     "endTime": "HH:mm",
     "endsNextDay": true,
-    "rawText": "extrait textuel utile",
+    "rawText": "texte réellement visible sur la ligne",
     "confidence": 0.0,
     "source": { "assetId": "ASSET_ID", "page": 1, "row": 0, "column": 0 },
     "warnings": []
   }],
   "documentWarnings": []
 }
-Règles :
+Règles complémentaires :
 - Remplace ASSET_ID par l'identifiant fourni ci-dessous.
-- Les heures doivent être au format 24 h. endsNextDay vaut true uniquement si l'heure de fin est après minuit.
-- confidence est un nombre entre 0 et 1. Diminue-le si un caractère, une cellule ou une fusion de cellules est ambiguë.
-- Si un quartier est illisible ou absent, utilise null. Ne déduis jamais un quartier depuis le nom de la ville.
-- Si une cellule fusionnée rend l'association ville/quartier/horaire incertaine, ajoute un avertissement et baisse la confiance.
-- Les coordonnées row/column sont des positions estimées à partir de 0. Si elles ne sont pas fiables, utilise null.
-- Si la date ou une plage horaire n'est pas lisible, n'invente pas de valeur : signale le problème dans documentWarnings et omets la ligne concernée.
-- Une image peut contenir plusieurs villes. Extrais toutes les lignes lisibles sans en créer artificiellement.
+- Les heures sont au format 24 h. endsNextDay vaut true uniquement si l'heure de fin est après minuit.
+- confidence est un nombre entre 0 et 1. Diminue-le si une cellule, une fusion ou une association est ambiguë.
+- row et column sont les indices de la ligne et de la colonne du tableau à partir de 0, hors en-tête si possible. Conserve la même coordonnée de colonne pour une cellule fusionnée.
+- Si une date ou une plage horaire est illisible, n'invente rien : ajoute un documentWarning et omets uniquement la ligne concernée.
+- Une image peut contenir plusieurs villes et plusieurs tableaux. Extrais toutes les lignes d'horaire lisibles, sans doublon.
 - N'ajoute aucune donnée qui ne soit pas appuyée par l'image.
-`.trim();
+`.trim();;
 
 interface GeminiResponse {
   candidates?: Array<{
