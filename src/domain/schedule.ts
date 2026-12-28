@@ -73,13 +73,13 @@ export type TimeRangeValidation =
   | { valid: false; reason: 'invalid_start' | 'invalid_end' | 'ambiguous_full_day' };
 
 export function timeToMinutes(value: string): number | null {
-  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) return null;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
   const [hours, minutes] = value.split(':').map(Number);
   return hours * 60 + minutes;
 }
 
 export function isValidIsoDate(value: string): boolean {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year
