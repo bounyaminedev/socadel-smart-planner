@@ -24,3 +24,21 @@ test('creates a valid empty-state PDF rather than crashing', () => {
   assert.ok(pdf.length > 200);
   assert.ok(pdf.toString('ascii').includes('417563756E65206C69676E6520646973706F6E69626C652E'));
 });
+
+test('splits long programs into multiple PDF pages with distinct page objects', () => {
+  const entries = Array.from({ length: 90 }, (_, index) => ({
+    region: index < 45 ? 'Extrême-Nord' : 'Nord',
+    city: index < 45 ? 'Maroua' : 'Garoua',
+    sector: `Secteur ${index + 1}`,
+    startTime: '06:00',
+    endTime: '12:00',
+    endsNextDay: false
+  }));
+  const content = generateProgramPdf({
+    programDate: new Date('2026-12-28T00:00:00.000Z'),
+    entries
+  }).toString('ascii');
+  assert.match(content, /\/Count [2-9]/);
+  assert.match(content, /\/Kids \[5 0 R 7 0 R/);
+  assert.match(content, /\/F2 4 0 R/);
+});
