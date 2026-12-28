@@ -1,0 +1,81 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BatchStatus {
+  UPLOADED
+  EXTRACTING
+  REVIEW_REQUIRED
+  VALIDATED
+  FAILED
+}
+
+enum ReviewStatus {
+  PENDING
+  VALIDATED
+  REJECTED
+}
+
+model UploadBatch {
+  id        String       @id @default(uuid()) @db.Uuid
+  status    BatchStatus  @default(UPLOADED)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  sources   SourceAsset[]
+  program   ScheduleProgram?
+}
+
+model SourceAsset {
+  id           String      @id @default(uuid()) @db.Uuid
+  batchId      String      @db.Uuid
+  batch        UploadBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  originalName String
+  storageKey   String      @unique
+  mimeType     String
+  size         Int
+  sha256       String
+  createdAt    DateTime    @default(now())
+
+  @@index([sha256])
+  @@index([batchId])
+}
+
+model ScheduleProgram {
+  id        String          @id @default(uuid()) @db.Uuid
+  batchId   String          @unique @db.Uuid
+  batch     UploadBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  programDate DateTime      @db.Date
+  status    BatchStatus     @default(REVIEW_REQUIRED)
+  entries   ScheduleEntry[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+}
+
+model ScheduleEntry {
+  id             String       @id @default(uuid()) @db.Uuid
+  programId      String       @db.Uuid
+  program        ScheduleProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+  region         String
+  city           String
+  sector         String?
+  startTime      String
+  endTime        String
+  endsNextDay    Boolean      @default(false)
+  rawText        String?
+  reviewStatus   ReviewStatus @default(PENDING)
+  sourceAssetId  String?      @db.Uuid
+  sourcePage     Int?
+  sourceRow      Int?
+  sourceColumn   Int?
+  confidence     Float?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([programId, region, city])
+  @@index([reviewStatus])
+}
