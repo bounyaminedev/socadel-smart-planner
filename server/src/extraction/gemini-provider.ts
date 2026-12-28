@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { ExtractionAsset, ExtractionProvider } from './contracts.js';
 
-const DEFAULT_MODEL = 'gemini-2.0-flash';
+const DEFAULT_MODEL = 'gemini-2.5-flash';
 
 const extractionPrompt = `
 Tu es un moteur OCR spécialisé dans les tableaux officiels de rationnement électrique SOCADEL au Cameroun.
@@ -59,10 +59,10 @@ export class GeminiVisionProvider implements ExtractionProvider {
   async extract(asset: ExtractionAsset): Promise<unknown> {
     const image = await readFile(asset.path);
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent?key=${encodeURIComponent(this.apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
         body: JSON.stringify({
           contents: [{
             role: 'user',
