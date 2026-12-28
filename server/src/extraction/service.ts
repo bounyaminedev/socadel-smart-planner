@@ -1,7 +1,6 @@
 import path from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../db.js';
-import { config } from '../config.js';
 import type { ExtractionAsset, ExtractionProvider, ReviewCandidate } from './contracts.js';
 import { extractSchedule } from './provider.js';
 
@@ -95,7 +94,7 @@ export async function extractUploadedBatch(
   batchId: string,
   provider: ExtractionProvider,
   database: ExtractionDatabase = prisma,
-  uploadDirectory = config.UPLOAD_DIR
+  uploadDirectory = process.env.UPLOAD_DIR ?? './private-uploads'
 ): Promise<{ programId: string; programDate: string; entriesCreated: number; warnings: string[] }> {
   const batch = await database.uploadBatch.findUnique({
     where: { id: batchId },
