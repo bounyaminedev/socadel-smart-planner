@@ -21,25 +21,25 @@ Définir dans `.env` un secret opérateur d'au moins 32 caractères. Pour en gé
 openssl rand -hex 32
 ```
 
-Copier le résultat dans `REVIEW_API_TOKEN`. Démarrer ensuite l'API avec `npm run dev`.
+Copier le résultat dans `REVIEW_API_TOKEN`. Pour ouvrir une session depuis l'interface web, définir également `REVIEW_LOGIN_PASSWORD` (12 caractères minimum) et générer `REVIEW_SESSION_SECRET` avec `openssl rand -hex 32`. Démarrer ensuite l'API avec `npm run dev`.
 
 L'API écoute par défaut sur http://localhost:8787. `GET /health` vérifie la connexion à PostgreSQL et ne nécessite pas d'authentification.
 
 ## Authentification opérateur
 
-Toutes les routes qui manipulent des images ou des programmes exigent :
+Les routes opérateur acceptent soit le token technique (pour les clients de confiance), soit une session navigateur. Pour le navigateur, `POST /api/v1/auth/login` échange le mot de passe opérateur contre un cookie signé `HttpOnly`, `SameSite=Strict`, valable 8 heures. En production, le cookie porte aussi l'attribut `Secure` (HTTPS obligatoire). Les tentatives de connexion sont limitées à 5 par adresse IP sur 15 minutes dans chaque instance. `GET /api/v1/auth/session` vérifie la session et `POST /api/v1/auth/logout` la ferme. Le mot de passe et la clé de signature restent côté serveur ; aucun secret n'est nécessaire dans le JavaScript du navigateur. La limitation en mémoire doit être doublée d'une protection au reverse proxy en production et partagée si plusieurs instances sont déployées.\n\nToutes les routes qui manipulent des images ou des programmes acceptent aussi le token technique :
 
 ```
 Authorization: Bearer <REVIEW_API_TOKEN>
 ```
 
-Le secret reste exclusivement côté serveur. Sans token configuré, les routes opérateur répondent `503 OPERATOR_AUTH_NOT_CONFIGURED`. Un token absent ou incorrect donne `401 UNAUTHORIZED`. Les comparaisons de secrets utilisent une comparaison à temps constant. Ne jamais intégrer ce token dans le code frontend, dans une variable Vite publique ou dans Git.
+Le token technique reste exclusivement côté serveur. Sans token technique ni clé de session configurés, les routes opérateur répondent `503 OPERATOR_AUTH_NOT_CONFIGURED`. Un identifiant absent ou incorrect donne `401 UNAUTHORIZED`. Les comparaisons de secrets utilisent une comparaison à temps constant. Ne jamais intégrer un secret dans le code frontend, dans une variable Vite publique ou dans Git.
 
 ## Routes
 
 | Méthode | Route | Fonction |
 |---|---|---|
-| GET | `/health` | État de l'API et de PostgreSQL |
+| GET | `/health` | État de l'API et de PostgreSQL |\n| POST | `/api/v1/auth/login` | Ouvrir une session navigateur |\n| GET | `/api/v1/auth/session` | Vérifier la session courante |\n| POST | `/api/v1/auth/logout` | Fermer la session navigateur |
 | POST | `/api/v1/sources` | Importer un lot via multipart, champs `images` |
 | GET | `/api/v1/programs` | Lister les 50 derniers programmes |
 | GET | `/api/v1/programs/:programId` | Lire le programme, ses lignes et ses sources |
