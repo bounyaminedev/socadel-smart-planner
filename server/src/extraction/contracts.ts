@@ -2,6 +2,46 @@ import { z } from 'zod';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const LONG_SECTOR_WARNING = 'Secteur trop long pour être exploité sans contrôle.';
+const OVERNIGHT_MARKER_WARNING = 'Marqueur de passage au jour suivant corrigé à partir des heures.';
+
+function normalizeExtractedEntryInput(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return input;
+
+  const candidate = input as Record<string, unknown>;
+  const warnings = Array.isArray(candidate.warnings) ? [...candidate.warnings] : candidate.warnings;
+  let normalized = { ...candidate };
+
+  if (typeof candidate.sector === 'string' && candidate.sector.trim().length > 160) {
+    normalized = {
+      ...normalized,
+      sector: null,
+      warnings: Array.isArray(warnings) ? [...warnings, LONG_SECTOR_WARNING] : warnings
+    };
+  }
+
+  if (
+    typeof candidate.startTime === 'string'
+    && typeof candidate.endTime === 'string'
+    && /^([01]\d|2[0-3]):[0-5]\d$/.test(candidate.startTime)
+    && /^([01]\d|2[0-3]):[0-5]\d$/.test(candidate.endTime)
+  ) {
+    const start = Number(candidate.startTime.slice(0, 2)) * 60 + Number(candidate.startTime.slice(3));
+    const end = Number(candidate.endTime.slice(0, 2)) * 60 + Number(candidate.endTime.slice(3));
+    const inferredEndsNextDay = end < start;
+    if (candidate.endsNextDay !== inferredEndsNextDay) {
+      normalized = {
+        ...normalized,
+        endsNextDay: inferredEndsNextDay,
+        warnings: Array.isArray(normalized.warnings)
+          ? [...normalized.warnings, OVERNIGHT_MARKER_WARNING]
+          : normalized.warnings
+      };
+    }
+  }
+
+  return normalized;
+}
 
 export const sourceLocationSchema = z.object({
   assetId: z.string().uuid(),
@@ -10,7 +50,7 @@ export const sourceLocationSchema = z.object({
   column: z.number().int().nonnegative().nullable().default(null)
 });
 
-export const extractedEntrySchema = z.object({
+const extractedEntryFields = z.object({
   programDate: isoDate,
   region: z.string().trim().min(2).max(100),
   city: z.string().trim().min(2).max(120),
@@ -40,6 +80,8 @@ export const extractedEntrySchema = z.object({
     });
   }
 });
+
+export const extractedEntrySchema = z.preprocess(normalizeExtractedEntryInput, extractedEntryFields);
 
 export const extractionPayloadSchema = z.object({
   entries: z.array(extractedEntrySchema).max(2000),

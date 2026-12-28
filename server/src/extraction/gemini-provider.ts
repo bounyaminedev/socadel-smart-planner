@@ -2,6 +2,13 @@ import { readFile } from 'node:fs/promises';
 import type { ExtractionAsset, ExtractionProvider } from './contracts.js';
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MAX_ATTEMPTS = 3;
+const DEFAULT_RETRY_DELAY_MS = 1_000;
+
+interface GeminiProviderOptions {
+  maxAttempts?: number;
+  retryDelayMs?: number;
+}
 
 const extractionPrompt = `
 Tu es un moteur OCR spécialisé dans les tableaux officiels de rationnement électrique SOCADEL au Cameroun.
@@ -51,39 +58,57 @@ export class GeminiVisionProvider implements ExtractionProvider {
 
   constructor(
     private readonly apiKey: string,
-    private readonly model = DEFAULT_MODEL
+    private readonly model = DEFAULT_MODEL,
+    private readonly options: GeminiProviderOptions = {}
   ) {
     if (!apiKey.trim()) throw new Error('La clé Gemini API est absente.');
   }
 
   async extract(asset: ExtractionAsset): Promise<unknown> {
     const image = await readFile(asset.path);
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
-        body: JSON.stringify({
-          contents: [{
-            role: 'user',
-            parts: [
-              { text: `${extractionPrompt}\n\nIdentifiant de l'image source : ${asset.id}` },
-              { inline_data: { mime_type: asset.mimeType, data: image.toString('base64') } }
-            ]
-          }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.1
-          }
-        }),
-        signal: AbortSignal.timeout(90_000)
-      }
-    );
+    const maxAttempts = Math.max(1, this.options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
+    const retryDelayMs = Math.max(0, this.options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS);
 
-    const payload = await response.json() as GeminiResponse;
-    if (!response.ok) {
-      const detail = payload.error?.message ?? `HTTP ${response.status}`;
-      throw new Error(`Échec du service Gemini : ${detail}`);
+    let response: Response | undefined;
+    let payload: GeminiResponse | undefined;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+          body: JSON.stringify({
+            contents: [{
+              role: 'user',
+              parts: [
+                { text: `${extractionPrompt}\n\nIdentifiant de l'image source : ${asset.id}` },
+                { inline_data: { mime_type: asset.mimeType, data: image.toString('base64') } }
+              ]
+            }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.1
+            }
+          }),
+          signal: AbortSignal.timeout(90_000)
+        }
+      );
+
+      payload = await response.json() as GeminiResponse;
+      if (response.ok) break;
+
+      const retryable = response.status === 429 || response.status === 503;
+      if (!retryable || attempt === maxAttempts) {
+        const detail = payload.error?.message ?? `HTTP ${response.status}`;
+        throw new Error(`Échec du service Gemini : ${detail}`);
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * 2 ** (attempt - 1)));
+    }
+
+    if (!response?.ok || !payload) {
+      throw new Error('Échec du service Gemini : réponse introuvable.');
     }
 
     const text = payload.candidates?.[0]?.content?.parts

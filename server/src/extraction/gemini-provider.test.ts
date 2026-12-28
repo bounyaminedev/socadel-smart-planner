@@ -49,3 +49,43 @@ test('sends image bytes to Gemini and parses its JSON response', async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('retries temporary Gemini high-demand errors', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'socadel-gemini-'));
+  const imagePath = path.join(directory, 'source.png');
+  await writeFile(imagePath, Buffer.from([137, 80, 78, 71]));
+
+  const originalFetch = globalThis.fetch;
+  let requestCount = 0;
+
+  globalThis.fetch = (async () => {
+    requestCount += 1;
+    if (requestCount === 1) {
+      return new Response(JSON.stringify({
+        error: { message: 'This model is currently experiencing high demand.' }
+      }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ entries: [], documentWarnings: [] }) }] } }]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+
+  try {
+    const provider = new GeminiVisionProvider('test-secret', 'gemini-2.5-flash', {
+      maxAttempts: 3,
+      retryDelayMs: 0
+    });
+    const result = await provider.extract({
+      id: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
+      path: imagePath,
+      mimeType: 'image/png',
+      originalName: 'planning.png'
+    }) as { entries: unknown[] };
+
+    assert.equal(result.entries.length, 0);
+    assert.equal(requestCount, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
