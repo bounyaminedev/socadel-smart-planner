@@ -9,7 +9,7 @@ PWA mobile-first pour importer les communiqués officiels de rationnement élect
 - Import de plusieurs images JPEG, PNG et WebP vers un stockage privé.
 - Conservation des métadonnées et de l'empreinte SHA-256 des images.
 - API de préparation, correction et validation des programmes avec traçabilité.
-- Extraction OCR Gemini déclenchée par l’opérateur après import, avec création des lignes candidates en statut `PENDING`.
+- Extraction OCR Gemini déclenchée par l’opérateur après import, avec lecture renforcée des cellules de quartier fusionnées et seconde passe ciblée pour récupérer les secteurs manquants lorsque les coordonnées du tableau sont disponibles. Les lignes restent en statut `PENDING`.
 - Écran de contrôle des images sources, correction des horaires/localisations et validation ligne par ligne.
 - Génération et téléchargement d’un PDF A4 regroupé par région, réservé aux programmes validés.
 
