@@ -14,7 +14,7 @@ test('generates a readable PDF with French accents and overnight ranges', () => 
   assert.ok(content.startsWith('%PDF-1.4'));
   assert.match(content, /\/Count 1/);
   assert.match(content, /<534F434144454C/);
-  assert.match(content, /2836C656E64656D61696E2929/);
+  assert.match(content, /286C656E64656D61696E29/);
   assert.match(content, /startxref/);
   assert.match(content, /%%EOF$/);
 });
@@ -22,5 +22,5 @@ test('generates a readable PDF with French accents and overnight ranges', () => 
 test('creates a valid empty-state PDF rather than crashing', () => {
   const pdf = generateProgramPdf({ programDate: new Date('2026-12-28T00:00:00.000Z'), entries: [] });
   assert.ok(pdf.length > 200);
-  assert.ok(pdf.toString('ascii').includes('Aucune ligne disponible'));
+  assert.ok(pdf.toString('ascii').includes('417563756E65206C69676E6520646973706F6E69626C652E'));
 });
