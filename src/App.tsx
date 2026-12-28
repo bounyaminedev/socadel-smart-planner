@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CalendarDays, CheckCircle2, CloudUpload, FileImage, History, LayoutDashboard,
   LogOut, Plus, RefreshCw, ShieldCheck, Upload, Zap
@@ -56,7 +56,7 @@ function App() {
     if (auth === 'signed-in') void loadPrograms();
   }, [auth, loadPrograms]);
 
-  async function handleLogin(event: React.FormEvent<HTMLFormElement>) {
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoginBusy(true);
     setError('');
