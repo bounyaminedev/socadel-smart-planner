@@ -46,6 +46,7 @@ Le token technique reste exclusivement côté serveur. Sans token technique ni c
 | GET | `/api/v1/auth/session` | Vérifier la session courante |
 | POST | `/api/v1/auth/logout` | Fermer la session navigateur |
 | POST | `/api/v1/sources` | Importer un lot via multipart, champs `images` |
+| POST | `/api/v1/batches/:batchId/extract` | Lancer l’OCR Gemini sur un lot importé (opérateur authentifié) |
 | GET | `/api/v1/programs` | Lister les 50 derniers programmes |
 | GET | `/api/v1/programs/:programId` | Lire le programme, ses lignes et ses sources |
 | PATCH | `/api/v1/programs/:programId` | Corriger la date du programme |
@@ -82,12 +83,12 @@ Formats acceptés : JPEG, PNG et WebP. Limites par défaut : 20 images, 15 Mio p
 
 L'adaptateur Google Gemini Vision se trouve dans `src/extraction/gemini-provider.ts`. Le service `src/extraction/service.ts` orchestre les images d'un lot, vérifie la cohérence des dates et enregistre les candidats dans une transaction PostgreSQL.
 
-Configurer côté serveur uniquement :
+Configurer côté serveur uniquement dans `server/.env` (ou dans les secrets privés de l’hébergeur) :
 
 - `GEMINI_API_KEY` : clé API Google AI Studio.
 - `GEMINI_MODEL` : modèle Gemini (par défaut `gemini-2.5-flash`).
 
-Le prompt interdit de déduire ou d'inventer quartiers, horaires et dates. Les résultats passent par validation Zod et restent tous en attente de revue. L'orchestration OCR n'est pas encore déclenchable depuis une route HTTP ; cette étape sera ajoutée après sécurisation du parcours opérateur complet.
+Le prompt interdit de déduire ou d'inventer quartiers, horaires et dates. Les résultats passent par validation Zod et restent tous en attente de revue. L’opérateur déclenche l’analyse avec `POST /api/v1/batches/:batchId/extract`. La route exige une session ou un token opérateur et répond `503 OCR_NOT_CONFIGURED` si `GEMINI_API_KEY` est absente. Un lot déjà extrait ne peut pas être traité une seconde fois. Les erreurs du fournisseur sont signalées sans créer de programme partiel. Les candidats créés restent `PENDING` jusqu’au contrôle humain.
 
 ## Production
 
