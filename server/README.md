@@ -53,6 +53,7 @@ Le token technique reste exclusivement côté serveur. Sans token technique ni c
 | PATCH | `/api/v1/entries/:entryId` | Corriger une ligne |
 | PATCH | `/api/v1/entries/:entryId/review` | Marquer une ligne VALIDATED ou REJECTED |
 | POST | `/api/v1/programs/:programId/validate` | Valider le programme si toutes les lignes sont validées |
+| GET | `/api/v1/programs/:programId/pdf` | Télécharger le PDF du programme validé, regroupé par région |
 | GET | `/api/v1/sources/:sourceId/content` | Consulter l'image originale en accès privé |
 
 Les réponses de consultation sont marquées `Cache-Control: no-store`. Les images originales ne sont jamais exposées dans un dossier public.
@@ -65,6 +66,7 @@ Les réponses de consultation sont marquées `Cache-Control: no-store`. Les imag
 - Une ligne rejetée ou en attente empêche la validation globale.
 - La validation du programme et du lot associé est transactionnelle.
 - Un programme validé est verrouillé contre les modifications ultérieures.
+- Le PDF n’est généré que si le programme est `VALIDATED` et contient des lignes ; les horaires de nuit indiquent explicitement le passage au lendemain.
 - La date du programme est corrigible avant validation.
 - Chaque ligne conserve son image source, sa page, sa ligne et sa colonne lorsqu'elles sont disponibles.
 
