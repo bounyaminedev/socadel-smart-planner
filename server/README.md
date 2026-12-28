@@ -40,6 +40,19 @@ Copier `.env.example` vers `.env`. En production, utiliser un PostgreSQL managé
 
 `npm run db:push` synchronise le schéma pour le développement. Pour la production, les changements de schéma devront être livrés sous forme de migrations Prisma versionnées et déployées avec `prisma migrate deploy`.
 
+## Extraction OCR/IA (service interne)
+
+Un adaptateur Google Gemini Vision est disponible dans `src/extraction/gemini-provider.ts`. Il envoie les images au modèle configuré et exige une réponse JSON structurée. Le prompt interdit explicitement de déduire ou d'inventer des quartiers, horaires et dates. Les résultats sont ensuite validés par Zod et restent tous en attente de validation humaine.
+
+Configurer côté serveur uniquement :
+
+- `GEMINI_API_KEY` : clé API Google AI Studio. Elle n'est jamais envoyée au frontend.
+- `GEMINI_MODEL` : modèle Gemini Vision (par défaut `gemini-2.5-flash`).
+
+`src/extraction/service.ts` orchestre le traitement de toutes les images d'un lot, vérifie que les dates sont cohérentes, conserve la provenance de chaque ligne et enregistre les candidats dans une transaction PostgreSQL. Les lots contenant plusieurs dates sont refusés afin d'éviter de fusionner des programmes différents.
+
+L'orchestrateur est volontairement interne : aucune route HTTP ne permet encore de lancer l'extraction. Il faut d'abord mettre en place l'authentification et les droits opérateur avant d'exposer cette action.
+
 ## Limites actuelles
 
-La base enregistre les lots et métadonnées d'images. L'authentification, le stockage objet distant, les migrations de production, le moteur OCR/IA et les routes de validation restent à construire. Ne pas exposer cette API publiquement avant leur mise en place et une configuration de production adaptée.
+Le pipeline OCR dispose maintenant d'un adaptateur Gemini et d'un service de persistance, mais il n'est pas encore activable depuis l'interface : la route sécurisée de lancement, l'écran de revue/validation, l'authentification, le stockage objet distant et les migrations de production restent à construire. Ne pas exposer cette API publiquement avant leur mise en place et une configuration de production adaptée.
