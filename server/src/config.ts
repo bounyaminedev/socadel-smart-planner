@@ -9,6 +9,8 @@ const envSchema = z.object({
   MAX_UPLOAD_FILES: z.coerce.number().int().min(1).max(20).default(20),
   MAX_UPLOAD_BYTES: z.coerce.number().int().min(1024).max(15 * 1024 * 1024).default(15 * 1024 * 1024),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   DATABASE_URL: z.string().url()
 });
 
