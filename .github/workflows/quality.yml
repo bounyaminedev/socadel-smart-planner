@@ -29,5 +29,8 @@ jobs:
       - name: TypeScript validation
         run: npm run typecheck
 
+      - name: Domain tests
+        run: npm test
+
       - name: Production build
         run: npm run build
