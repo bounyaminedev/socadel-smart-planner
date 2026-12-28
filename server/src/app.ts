@@ -11,6 +11,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import { prisma } from './db.js';
 import { createOperatorAuth } from './auth/operator-auth.js';
+import { clearSessionCookie, createSessionCookie, isValidPassword } from './auth/operator-session.js';
 
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -62,7 +63,48 @@ export function createApp() {
   }));
   app.use(express.json({ limit: '32kb' }));
 
-  const operatorAuth = createOperatorAuth(config.REVIEW_API_TOKEN);
+
+  const operatorAuth = createOperatorAuth(config.REVIEW_API_TOKEN, config.REVIEW_SESSION_SECRET);
+  const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.post('/api/v1/auth/login', (req, res) => {
+    if (!config.REVIEW_LOGIN_PASSWORD || !config.REVIEW_SESSION_SECRET) {
+      res.status(503).json({ error: 'La connexion opérateur n’est pas configurée.', code: 'LOGIN_NOT_CONFIGURED' });
+      return;
+    }
+    const now = Date.now();
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const attempt = loginAttempts.get(ip);
+    if (attempt && attempt.resetAt > now && attempt.count >= 5) {
+      res.setHeader('Retry-After', String(Math.ceil((attempt.resetAt - now) / 1000)));
+      res.status(429).json({ error: 'Trop de tentatives. Réessayez plus tard.', code: 'LOGIN_RATE_LIMITED' });
+      return;
+    }
+    const body = z.object({ password: z.string().min(1).max(256) }).strict().safeParse(req.body);
+    if (!body.success || !isValidPassword(body.data.password, config.REVIEW_LOGIN_PASSWORD)) {
+      const nextAttempt = !attempt || attempt.resetAt <= now
+        ? { count: 1, resetAt: now + 15 * 60 * 1000 }
+        : { ...attempt, count: attempt.count + 1 };
+      loginAttempts.set(ip, nextAttempt);
+      res.status(401).json({ error: 'Mot de passe incorrect.', code: 'INVALID_CREDENTIALS' });
+      return;
+    }
+    loginAttempts.delete(ip);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Set-Cookie', createSessionCookie(config.REVIEW_SESSION_SECRET, config.NODE_ENV === 'production'));
+    res.json({ authenticated: true, expiresIn: 28800 });
+  });
+
+  app.get('/api/v1/auth/session', operatorAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ authenticated: true });
+  });
+
+  app.post('/api/v1/auth/logout', operatorAuth, (_req, res) => {
+    res.setHeader('Set-Cookie', clearSessionCookie(config.NODE_ENV === 'production'));
+    res.json({ authenticated: false });
+  });
+
   const uuidParam = z.string().uuid();
   const dateParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
     const date = new Date(`${value}T00:00:00.000Z`);
