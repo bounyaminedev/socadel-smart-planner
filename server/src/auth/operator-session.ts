@@ -25,7 +25,7 @@ export function isValidSessionCookie(cookieHeader: string | undefined, secret: s
   const parts = value.split('.');
   if (parts.length !== 3) return false;
   const [expiresAt, nonce, suppliedSignature] = parts;
-  if (!/^\\d+$/.test(expiresAt) || !/^[A-Za-z0-9_-]{32}$/.test(nonce) || !suppliedSignature) return false;
+  if (!/^\d+$/.test(expiresAt) || !/^[A-Za-z0-9_-]{32}$/.test(nonce) || !suppliedSignature) return false;
   const payload = `${expiresAt}.${nonce}`;
   const supplied = Buffer.from(suppliedSignature);
   const expected = Buffer.from(signature(payload, secret));
