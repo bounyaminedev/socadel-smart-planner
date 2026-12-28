@@ -14,6 +14,7 @@ import { createOperatorAuth } from './auth/operator-auth.js';
 import { clearSessionCookie, createSessionCookie, isValidPassword } from './auth/operator-session.js';
 import { GeminiVisionProvider } from './extraction/gemini-provider.js';
 import { extractUploadedBatch } from './extraction/service.js';
+import { generateProgramPdf } from './export/program-pdf.js';
 
 const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -161,6 +162,45 @@ export function createApp() {
       if (!program) { res.status(404).json({ error: 'Programme introuvable.', code: 'PROGRAM_NOT_FOUND' }); return; }
       res.setHeader('Cache-Control', 'no-store');
       res.json({ program });
+    } catch (error) { next(error); }
+  });
+
+  app.get('/api/v1/programs/:programId/pdf', operatorAuth, async (req, res, next) => {
+    try {
+      const id = uuidParam.safeParse(req.params.programId);
+      if (!id.success) {
+        res.status(400).json({ error: 'Identifiant de programme invalide.', code: 'INVALID_ID' });
+        return;
+      }
+      const program = await prisma.scheduleProgram.findUnique({
+        where: { id: id.data },
+        select: {
+          programDate: true,
+          status: true,
+          entries: {
+            select: { region: true, city: true, sector: true, startTime: true, endTime: true, endsNextDay: true }
+          }
+        }
+      });
+      if (!program) {
+        res.status(404).json({ error: 'Programme introuvable.', code: 'PROGRAM_NOT_FOUND' });
+        return;
+      }
+      if (program.status !== 'VALIDATED') {
+        res.status(409).json({ error: 'Le PDF est disponible uniquement après validation complète du programme.', code: 'PROGRAM_NOT_VALIDATED' });
+        return;
+      }
+      if (program.entries.length === 0) {
+        res.status(409).json({ error: 'Ce programme ne contient aucune ligne à exporter.', code: 'EMPTY_PROGRAM' });
+        return;
+      }
+      const pdf = generateProgramPdf(program);
+      const date = program.programDate.toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="socadel-programme-${date}.pdf"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(pdf);
     } catch (error) { next(error); }
   });
 
