@@ -12,6 +12,8 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   REVIEW_API_TOKEN: z.preprocess((value) => value === '' ? undefined : value, z.string().min(32).optional()),
+  REVIEW_LOGIN_PASSWORD: z.preprocess((value) => value === '' ? undefined : value, z.string().min(12).optional()),
+  REVIEW_SESSION_SECRET: z.preprocess((value) => value === '' ? undefined : value, z.string().min(32).optional()),
   DATABASE_URL: z.string().url()
 });
 
