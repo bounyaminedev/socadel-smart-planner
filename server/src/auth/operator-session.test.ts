@@ -11,6 +11,8 @@ const secret = 'session-secret-for-tests-at-least-32';
 
 test('creates an HttpOnly SameSite Strict browser session cookie', () => {
   const cookie = createSessionCookie(secret, true, 1_700_000_000_000);
+  const secondCookie = createSessionCookie(secret, true, 1_700_000_000_000);
+  assert.notEqual(cookie.split(';')[0], secondCookie.split(';')[0]);
   assert.match(cookie, /^socadel_session=/);
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /Secure/);
